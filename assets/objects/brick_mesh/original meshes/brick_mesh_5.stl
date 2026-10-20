@@ -1,0 +1,128 @@
+solid severe_fracture_brick
+  facet normal 0 0 -1
+    outer loop
+      vertex -0.095 -0.045 -0.025
+      vertex -0.095 0.045 -0.025
+      vertex 0.095 0.045 -0.025
+    endloop
+  endfacet
+  facet normal 0 0 -1
+    outer loop
+      vertex -0.095 -0.045 -0.025
+      vertex 0.095 0.045 -0.025
+      vertex 0.095 -0.045 -0.025
+    endloop
+  endfacet
+  facet normal 0 -1 0
+    outer loop
+      vertex -0.095 -0.045 -0.025
+      vertex 0.095 -0.045 -0.025
+      vertex 0.095 -0.045 0.025
+    endloop
+  endfacet
+  facet normal 0 -1 0
+    outer loop
+      vertex -0.095 -0.045 -0.025
+      vertex 0.095 -0.045 0.025
+      vertex -0.095 -0.045 0.025
+    endloop
+  endfacet
+  facet normal -1 0 0
+    outer loop
+      vertex -0.095 -0.045 -0.025
+      vertex -0.095 -0.045 0.025
+      vertex -0.095 0.045 0.025
+    endloop
+  endfacet
+  facet normal -1 0 0
+    outer loop
+      vertex -0.095 -0.045 -0.025
+      vertex -0.095 0.045 0.025
+      vertex -0.095 0.045 -0.025
+    endloop
+  endfacet
+  facet normal 0 0 1
+    outer loop
+      vertex -0.095 -0.045 0.025
+      vertex 0.095 -0.045 0.025
+      vertex 0.095 -0.035 0.025
+    endloop
+  endfacet
+  facet normal 0 0 1
+    outer loop
+      vertex -0.095 -0.045 0.025
+      vertex 0.095 -0.035 0.025
+      vertex -0.025 0.045 0.025
+    endloop
+  endfacet
+  facet normal 0 0 1
+    outer loop
+      vertex -0.095 -0.045 0.025
+      vertex -0.025 0.045 0.025
+      vertex -0.095 0.045 0.025
+    endloop
+  endfacet
+  facet normal 0 1 0
+    outer loop
+      vertex -0.095 0.045 -0.025
+      vertex -0.095 0.045 0.025
+      vertex -0.025 0.045 0.025
+    endloop
+  endfacet
+  facet normal 0 1 0
+    outer loop
+      vertex -0.095 0.045 -0.025
+      vertex -0.025 0.045 0.025
+      vertex 0.095 0.045 -0.022
+    endloop
+  endfacet
+  facet normal 0 1 0
+    outer loop
+      vertex -0.095 0.045 -0.025
+      vertex 0.095 0.045 -0.022
+      vertex 0.095 0.045 -0.025
+    endloop
+  endfacet
+  facet normal 1 0 0
+    outer loop
+      vertex 0.095 -0.045 -0.025
+      vertex 0.095 0.045 -0.025
+      vertex 0.095 0.045 -0.022
+    endloop
+  endfacet
+  facet normal 1 0 0
+    outer loop
+      vertex 0.095 -0.045 -0.025
+      vertex 0.095 0.045 -0.022
+      vertex 0.095 -0.035 0.025
+    endloop
+  endfacet
+  facet normal 1 0 0
+    outer loop
+      vertex 0.095 -0.045 -0.025
+      vertex 0.095 -0.035 0.025
+      vertex 0.095 -0.045 0.025
+    endloop
+  endfacet
+  facet normal 0.45 0.62 0.64
+    outer loop
+      vertex -0.025 0.045 0.025
+      vertex 0.095 -0.035 0.025
+      vertex 0.015 -0.005 -0.012
+    endloop
+  endfacet
+  facet normal 0.68 0.42 0.60
+    outer loop
+      vertex 0.095 -0.035 0.025
+      vertex 0.095 0.045 -0.022
+      vertex 0.015 -0.005 -0.012
+    endloop
+  endfacet
+  facet normal 0.35 0.72 0.60
+    outer loop
+      vertex 0.095 0.045 -0.022
+      vertex -0.025 0.045 0.025
+      vertex 0.015 -0.005 -0.012
+    endloop
+  endfacet
+endsolid severe_fracture_brick

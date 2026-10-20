@@ -1,0 +1,6 @@
+standard_brick -------> brick_mesh_0
+chipped_brick_A ------> brick_mesh_1
+chipped_brick_B ------> brick_mesh_2
+cracked_brick --------> brick_mesh_3
+half_broken_brick ----> brick_mesh_4
+severe_fracture_brick-> brick_mesh_5

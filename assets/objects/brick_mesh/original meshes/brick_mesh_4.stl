@@ -1,0 +1,128 @@
+solid half_broken_brick
+  facet normal -1 0 0
+    outer loop
+      vertex -0.0475 -0.045 -0.025
+      vertex -0.0475 -0.045 0.025
+      vertex -0.0475 0.045 0.025
+    endloop
+  endfacet
+  facet normal -1 0 0
+    outer loop
+      vertex -0.0475 -0.045 -0.025
+      vertex -0.0475 0.045 0.025
+      vertex -0.0475 0.045 -0.025
+    endloop
+  endfacet
+  facet normal 0 0 -1
+    outer loop
+      vertex -0.0475 -0.045 -0.025
+      vertex -0.0475 0.045 -0.025
+      vertex 0.044 0.000 -0.025
+    endloop
+  endfacet
+  facet normal 0 0 -1
+    outer loop
+      vertex -0.0475 -0.045 -0.025
+      vertex 0.044 0.000 -0.025
+      vertex 0.049 -0.045 -0.025
+    endloop
+  endfacet
+  facet normal 0 0 -1
+    outer loop
+      vertex -0.0475 0.045 -0.025
+      vertex 0.051 0.045 -0.025
+      vertex 0.044 0.000 -0.025
+    endloop
+  endfacet
+  facet normal 0 0 1
+    outer loop
+      vertex -0.0475 -0.045 0.025
+      vertex 0.045 -0.045 0.025
+      vertex 0.052 0.000 0.025
+    endloop
+  endfacet
+  facet normal 0 0 1
+    outer loop
+      vertex -0.0475 -0.045 0.025
+      vertex 0.052 0.000 0.025
+      vertex -0.0475 0.045 0.025
+    endloop
+  endfacet
+  facet normal 0 0 1
+    outer loop
+      vertex -0.0475 0.045 0.025
+      vertex 0.052 0.000 0.025
+      vertex 0.046 0.045 0.025
+    endloop
+  endfacet
+  facet normal 0 -1 0
+    outer loop
+      vertex -0.0475 -0.045 -0.025
+      vertex 0.049 -0.045 -0.025
+      vertex 0.045 -0.045 0.025
+    endloop
+  endfacet
+  facet normal 0 -1 0
+    outer loop
+      vertex -0.0475 -0.045 -0.025
+      vertex 0.045 -0.045 0.025
+      vertex -0.0475 -0.045 0.025
+    endloop
+  endfacet
+  facet normal 0 1 0
+    outer loop
+      vertex -0.0475 0.045 -0.025
+      vertex -0.0475 0.045 0.025
+      vertex 0.046 0.045 0.025
+    endloop
+  endfacet
+  facet normal 0 1 0
+    outer loop
+      vertex -0.0475 0.045 -0.025
+      vertex 0.046 0.045 0.025
+      vertex 0.051 0.045 -0.025
+    endloop
+  endfacet
+  facet normal 0.98 0.12 0.14
+    outer loop
+      vertex 0.049 -0.045 -0.025
+      vertex 0.044 0.000 -0.025
+      vertex 0.041 0.000 0.002
+    endloop
+  endfacet
+  facet normal 0.98 -0.08 0.16
+    outer loop
+      vertex 0.049 -0.045 -0.025
+      vertex 0.041 0.000 0.002
+      vertex 0.045 -0.045 0.025
+    endloop
+  endfacet
+  facet normal 0.97 -0.18 -0.15
+    outer loop
+      vertex 0.045 -0.045 0.025
+      vertex 0.041 0.000 0.002
+      vertex 0.052 0.000 0.025
+    endloop
+  endfacet
+  facet normal 0.98 -0.15 0.10
+    outer loop
+      vertex 0.044 0.000 -0.025
+      vertex 0.051 0.045 -0.025
+      vertex 0.041 0.000 0.002
+    endloop
+  endfacet
+  facet normal 0.98 0.10 0.15
+    outer loop
+      vertex 0.051 0.045 -0.025
+      vertex 0.046 0.045 0.025
+      vertex 0.041 0.000 0.002
+    endloop
+  endfacet
+  facet normal 0.97 0.15 -0.18
+    outer loop
+      vertex 0.041 0.000 0.002
+      vertex 0.046 0.045 0.025
+      vertex 0.052 0.000 0.025
+    endloop
+  endfacet
+endsolid half_broken_brick
