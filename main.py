@@ -1,14 +1,17 @@
 import mujoco
 import time
-from sim.viewer import run_viewer
-from sim.objects import add_blocks, drop_block, add_camera
+import numpy as np
 from PIL import Image
 
+from sim.viewer import run_viewer
+from sim.objects import add_bricks, drop_brick, add_camera
+from sim.camera import overview_camera_snapshot, wrist_camera_snapshot, brick_labels
+
 SCENE = "assets/universal_robots_ur10e/scene.xml" 
-N_BLOCKS = 50               # Number of blocks in total
-PILE_CENTER = [0.6, 0.0]    # Position where the block pile will form
-MAX_TILT = 180               # Max degrees of tilt allowed for each block
-MAX_OFFSET = 0.1           # Max meters of XY offset for each block
+N_BRICKS = 50               # Number of bricks in total
+PILE_CENTER = [0.6, 0.0]    # Position where the brick pile will form
+MAX_TILT = 180               # Max degrees of tilt allowed for each brick
+MAX_OFFSET = 0.1           # Max meters of XY offset for each brick
 
 class Every:
     """True once per period of simulated time. This is to have control over the cycles of every separate component in the simulator"""
@@ -30,14 +33,9 @@ if __name__ == '__main__':
     spec.option.impratio = 10                              # friction 10x stiffer than normal contact, so bricks resist sliding
 
     # Adds the objects into the scene
-    add_blocks(spec, n_blocks=N_BLOCKS, perfect_bricks=False)
-    add_camera(spec, "overview", pos=[0.5, -1.0, 2.0], target=[0.5, 0.0, 0.0])
+    add_bricks(spec, n_bricks=N_BRICKS, perfect_bricks=False)
+    add_camera(spec, "overview", pos=[0.5, -1.0, 1.5], target=[0.5, 0.0, 0.0])
     add_camera(spec, "wrist_cam", pos=[0, 0.1, 0], target=[0, 0.3, 0], parent="wrist_3_link")
-
-    import os
-    print("cwd:         ", os.getcwd())
-    print("modelfiledir:", spec.modelfiledir)
-    print("meshdir:     ", spec.meshdir)
 
     # Compiling the model and setting up the data object
     model = spec.compile()
@@ -50,29 +48,37 @@ if __name__ == '__main__':
     data.ctrl[:6] = [0, -1.3, 0, 0, 0, 0]
 
     # Setting up the ticks for the components in the simulator
-    drop_block_tick = Every(5)
-    next_block = 0 
+    drop_brick_tick = Every(5)
+    next_brick = 0 
 
     control_tick = Every(100)
-    picture_tick = Every(2)
+    picture_tick = Every(1)
     
-    c=0 # TODO DELETE THIS LATER, it's for testing
+    counter=0 # TODO DELETE THIS LATER, it's for testing
 
     for _ in run_viewer(model,data):
 
-        if next_block < N_BLOCKS and drop_block_tick(data.time):
-            drop_block(data, next_block)
-            next_block += 1
+        # Drops bricks in pile
+        if next_brick < N_BRICKS and drop_brick_tick(data.time):
+            drop_brick(data, next_brick)
+            next_brick += 1
 
-        if picture_tick(data.time):
-            renderer.update_scene(data, camera='overview')
-            rgb_overview = renderer.render()
-            Image.fromarray(rgb_overview).save(f"images/overview_{c}.png")
+        # Takes pictures with cameras
+        if next_brick == N_BRICKS and picture_tick(data.time):
+            # Overview camera takes a picture and saves the depth as well
+            rgb, depth = overview_camera_snapshot(data, renderer)
+            Image.fromarray(rgb).save(f"data/overview_camera/rgb_overview_{counter}.png")
+            np.save(f"data/depth/depth_overview_{counter}", depth)
 
-            renderer.update_scene(data, camera='wrist_cam')
-            rgb_wrist = renderer.render()
-            Image.fromarray(rgb_wrist).save(f"images/wrist_cam_{c}.png")
+            # Bricks are labeled from the overview camera's picture, and saved
+            save_path = f'data/brick_labels/labels_{counter}'
+            brick_labels(model, data, renderer, N_BRICKS, save_path)
 
-            c+=1
+            # Wrist camera takes a picture
+            rgb = wrist_camera_snapshot(data, renderer)
+            Image.fromarray(rgb).save(f"data/wrist_camera/rgb_wrist_{counter}.png")
+
+
+            counter+=1
 
         
