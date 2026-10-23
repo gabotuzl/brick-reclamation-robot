@@ -35,7 +35,7 @@ if __name__ == '__main__':
 
     # Adds the objects into the scene
     add_bricks(spec, n_bricks=N_BRICKS, perfect_bricks=False)
-    add_camera(spec, "overview", pos=[0.5, -1.0, 1.5], target=[0.5, 0.0, 0.0])
+    add_camera(spec, "overview", pos=[0.5, -1.0, 1.5], target=[*PILE_CENTER, 0.0])
     add_camera(spec, "wrist_cam", pos=[0, 0.1, 0], target=[0, 0.3, 0], parent="wrist_3_link")
     add_gripper(spec, GRIPPER)
 
