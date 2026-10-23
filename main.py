@@ -4,10 +4,11 @@ import numpy as np
 from PIL import Image
 
 from sim.viewer import run_viewer
-from sim.objects import add_bricks, drop_brick, add_camera
+from sim.objects import add_bricks, drop_brick, add_camera, add_gripper
 from sim.camera import overview_camera_snapshot, wrist_camera_snapshot, brick_labels
 
 SCENE = "assets/universal_robots_ur10e/scene.xml" 
+GRIPPER = "assets/robotiq_2f85/2f85.xml"
 N_BRICKS = 50               # Number of bricks in total
 PILE_CENTER = [0.6, 0.0]    # Position where the brick pile will form
 MAX_TILT = 180               # Max degrees of tilt allowed for each brick
@@ -36,6 +37,7 @@ if __name__ == '__main__':
     add_bricks(spec, n_bricks=N_BRICKS, perfect_bricks=False)
     add_camera(spec, "overview", pos=[0.5, -1.0, 1.5], target=[0.5, 0.0, 0.0])
     add_camera(spec, "wrist_cam", pos=[0, 0.1, 0], target=[0, 0.3, 0], parent="wrist_3_link")
+    add_gripper(spec, GRIPPER)
 
     # Compiling the model and setting up the data object
     model = spec.compile()
@@ -55,6 +57,9 @@ if __name__ == '__main__':
     picture_tick = Every(1)
     
     counter=0 # TODO DELETE THIS LATER, it's for testing
+
+    # TODO get a full dataset 
+    # TODO Implement wrist camera training scene
 
     for _ in run_viewer(model,data):
 

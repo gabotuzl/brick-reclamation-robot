@@ -87,3 +87,8 @@ def add_camera(spec, name, pos, target, fovy=60, parent=None):
     """Add a camera. parent=None fixes it in the world. The orientation and position of the camera will be dealth with using look_at()"""
     body = spec.worldbody if parent is None else spec.body(parent)
     return body.add_camera(name=name, pos=pos, quat=look_at(pos, target), fovy=fovy)
+
+def add_gripper(spec, gripper_path):
+    gripper = mujoco.MjSpec.from_file(gripper_path)
+    site = spec.site("attachment_site")     # The UR10e flange attachment site
+    site.attach_body(gripper.body("base_mount"), "gripper/", "")
