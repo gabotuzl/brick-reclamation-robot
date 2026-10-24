@@ -14,7 +14,7 @@ PILE_CENTER = [0.6, 0.0]    # Position where the brick pile will form
 MAX_TILT = 180               # Max degrees of tilt allowed for each brick
 MAX_OFFSET = 0.1           # Max meters of XY offset for each brick
 
-N_EPISODES = 10              # Number of episodes to collect data from
+N_EPISODES = 1000              # Number of episodes to collect data from
 
 class Every:
     """True once per period of simulated time. This is to have control over the cycles of every separate component in the simulator"""

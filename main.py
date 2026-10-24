@@ -58,7 +58,7 @@ if __name__ == '__main__':
     
     counter=0 # TODO DELETE THIS LATER, it's for testing
 
-    # TODO get a full dataset 
+    # TODO get a dataset for 
     # TODO Implement wrist camera training scene
 
     for _ in run_viewer(model,data):
@@ -68,22 +68,5 @@ if __name__ == '__main__':
             drop_brick(data, next_brick)
             next_brick += 1
 
-        # Takes pictures with cameras
-        if next_brick == N_BRICKS and picture_tick(data.time):
-            # Overview camera takes a picture and saves the depth as well
-            rgb, depth = overview_camera_snapshot(data, renderer)
-            Image.fromarray(rgb).save(f"data/overview_camera/rgb_overview_{counter}.png")
-            np.save(f"data/depth/depth_overview_{counter}", depth)
-
-            # Bricks are labeled from the overview camera's picture, and saved
-            save_path = f'data/brick_labels/labels_{counter}'
-            brick_labels(model, data, renderer, N_BRICKS, save_path)
-
-            # Wrist camera takes a picture
-            rgb = wrist_camera_snapshot(data, renderer)
-            Image.fromarray(rgb).save(f"data/wrist_camera/rgb_wrist_{counter}.png")
-
-
-            counter+=1
 
         
