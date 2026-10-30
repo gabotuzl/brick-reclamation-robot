@@ -5,7 +5,6 @@ from PIL import Image
 
 from sim.viewer import run_viewer
 from sim.objects import add_bricks, drop_brick, add_camera, add_gripper
-from sim.camera import overview_camera_snapshot, wrist_camera_snapshot, brick_labels
 
 SCENE = "assets/universal_robots_ur10e/scene.xml" 
 GRIPPER = "assets/robotiq_2f85/2f85.xml"
@@ -34,7 +33,7 @@ if __name__ == '__main__':
     spec.option.impratio = 10                              # friction 10x stiffer than normal contact, so bricks resist sliding
 
     # Adds the objects into the scene
-    add_bricks(spec, n_bricks=N_BRICKS, perfect_bricks=False)
+    add_bricks(spec, perfect_bricks=False, n_bricks=50, p_damaged=0.9)
     add_camera(spec, "overview", pos=[0.5, -1.0, 1.5], target=[*PILE_CENTER, 0.0])
     add_camera(spec, "wrist_cam", pos=[0, 0.1, 0], target=[0, 0.3, 0], parent="wrist_3_link")
     add_gripper(spec, GRIPPER)

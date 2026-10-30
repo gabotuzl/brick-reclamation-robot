@@ -2,50 +2,86 @@ import mujoco
 import mujoco.viewer
 import numpy as np
 import time
+import json
 
 from pathlib import Path
 
 PROJECT_DIR = Path(__file__).resolve().parents[1]   # sim/ -> repo root
-BRICK_DIR = PROJECT_DIR / "assets" / "objects" / "brick_mesh"
+BRICK_DIR = Path(__file__).resolve().parents[1] / "assets" / "bricks"
 
-def add_bricks(spec, perfect_bricks=False, n_bricks=50):
-    """ Creates bricks into the scene and places them away from the center, this is so that the model doesn't have to be recompiled when creating the pile."""
-    # Loads all of the meshes to be used in spawning the bricks
-    for i in range(6): # Amount of meshes available
-        spec.add_mesh(name=f'brick_mesh_{i}', file=f'{BRICK_DIR}/brick_mesh_{i}.obj')
-
-    # Creating the bricks (all perfect) in the scene. The brick's position is set so they are born away from the scene, and later they will be teleported
-    if perfect_bricks:
-        for i in range(n_bricks):
-            # Creating the child body under the parent worldbody. 
-            body = spec.worldbody.add_body(name=f'brick_body_{i}', pos=[-4, -0.4 + 0.4 * i, 0.3]) 
-            body.add_freejoint(name=f"brick_joint_{i}") # Setting their degrees of freedom to be 6 (free joint)
-            body.add_geom(        
-                name=f'brick_geom_{i}',
-                type=mujoco.mjtGeom.mjGEOM_MESH, 
-                meshname='brick_mesh_0',
-                density=2092.95, 
-                condim=4, 
-                friction=[1.2, 0.02, 0.0001], # High friction (sliding, torsional, rolling)
-                rgba=[188/255, 74/255, 60/255, 1]) 
-    else:
-        for i in range(n_bricks):
-            
-            # Chooses a random brick mesh to load in, 50% of the time it will be a standard unbroken brick
-            k = np.random.choice([0, 1, 2, 3, 4, 5], p=[0.5, 0.1, 0.1, 0.1, 0.1, 0.1])
-
-            body = spec.worldbody.add_body(name=f'brick_body_{i}', pos=[-4, -0.4 + 0.4 * i, 0.3]) 
-            body.add_freejoint(name=f"brick_joint_{i}")
+def add_bricks(spec, perfect_bricks=False, n_bricks=50, p_damaged=0.5):
+    """Creates bricks in the scene and places them away from the center, so the model
+    doesn't have to be recompiled when creating the pile.
+ 
+    Each brick is one body with three geoms:
+      brick_geom_{i}    collision (full.obj): invisible, carries the mass and friction
+      brick_vis_{i}     visual, original surface (body.obj): no collision, no mass
+      brick_defect_{i}  visual, damaged surface (defect.obj): damaged bricks only
+    The whole point of separating the geoms is to be able to label the bricks when it comes to the brick classification task
+ 
+    Returns a list with one entry per spawned brick: which library brick it is and
+    whether it's damaged. This would basically be the ground truth for labelling
+    """
+    library = json.loads((BRICK_DIR / "index.json").read_text())
+    good = [b["name"] for b in library if not b["damaged"]]
+    damaged = [b["name"] for b in library if b["damaged"]]
+ 
+    loaded = set()   # each library brick's meshes are added only once, even if reused
+ 
+    def load_meshes(name):
+        if name in loaded:
+            return
+        folder = BRICK_DIR / name
+        spec.add_mesh(name=f"{name}_full", file=str(folder / "full.obj"))
+        # body.obj / defect.obj are open surfaces: they need shell inertia to compile
+        spec.add_mesh(name=f"{name}_body", file=str(folder / "body.obj"),
+                      inertia=mujoco.mjtMeshInertia.mjMESH_INERTIA_SHELL)
+        if (folder / "defect.obj").exists():
+            spec.add_mesh(name=f"{name}_defect", file=str(folder / "defect.obj"),
+                          inertia=mujoco.mjtMeshInertia.mjMESH_INERTIA_SHELL)
+        loaded.add(name)
+ 
+    spawned = []
+    for i in range(n_bricks):
+        # 50% of the time a good brick (always good if perfect_bricks)
+        is_damaged = (not perfect_bricks) and np.random.random() < p_damaged
+        name = np.random.choice(damaged if is_damaged else good) # Chooses a random brick from the assets/bricks/ folder
+        load_meshes(name)
+ 
+        body = spec.worldbody.add_body(name=f"brick_body_{i}", pos=[-4, -0.4 + 0.4 * i, 0.3])
+        body.add_freejoint(name=f"brick_joint_{i}")
+ 
+        # Physics of the brick, this is using the full.obj (group 3 to hide it visually, alpha 0 to reduce opacity to zero (transparent))
+        body.add_geom(
+            name=f"brick_geom_{i}",
+            type=mujoco.mjtGeom.mjGEOM_MESH,
+            meshname=f"{name}_full",
+            density=2092.95,
+            condim=4,
+            friction=[1.2, 0.02, 0.0001],
+            group=3,
+            rgba=[1, 1, 1, 0])
+ 
+        # Visual part of the brick: random clay colour per brick, no collision, no mass
+        color = np.clip(np.array([188, 74, 60]) / 255 * np.random.uniform(0.8, 1.2, 3), 0, 1)
+        body.add_geom(
+            name=f"brick_vis_{i}",
+            type=mujoco.mjtGeom.mjGEOM_MESH,
+            meshname=f"{name}_body",
+            contype=0, conaffinity=0, density=0, group=2,
+            rgba=[*color, 1])
+        if is_damaged:
             body.add_geom(
-                name=f'brick_geom_{i}',
-                type=mujoco.mjtGeom.mjGEOM_MESH, 
-                meshname=f'brick_mesh_{k}',
-                density=2092.95, 
-                condim=4, 
-                friction=[1.2, 0.02, 0.0001],
-                rgba=[188/255, 74/255, 60/255, 1]) 
-
-    return body
+                name=f"brick_defect_{i}",
+                type=mujoco.mjtGeom.mjGEOM_MESH,
+                meshname=f"{name}_defect",
+                contype=0, conaffinity=0, density=0, group=2,
+                rgba=[*color, 1])          # same colour: looks like one brick on camera
+ 
+        # Info per brick
+        spawned.append({"index": i, "library_brick": str(name), "damaged": bool(is_damaged)})
+ 
+    return spawned
 
 
 def random_tilt(max_tilt=180):
