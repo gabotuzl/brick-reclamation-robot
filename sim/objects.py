@@ -32,13 +32,15 @@ def add_bricks(spec, perfect_bricks=False, n_bricks=50, p_damaged=0.5):
         if name in loaded:
             return
         folder = BRICK_DIR / name
-        spec.add_mesh(name=f"{name}_full", file=str(folder / "full.obj"))
+        # exact: mass and inertia from the real (dented) shape, not an approximation
+        spec.add_mesh(name=f"{name}_full", file=str(folder / "full.obj"),
+                      inertia=mujoco.mjtMeshInertia.mjMESH_INERTIA_EXACT)
         # body.obj / defect.obj are open surfaces: they need shell inertia to compile
         spec.add_mesh(name=f"{name}_body", file=str(folder / "body.obj"),
                       inertia=mujoco.mjtMeshInertia.mjMESH_INERTIA_SHELL)
         if (folder / "defect.obj").exists():
             spec.add_mesh(name=f"{name}_defect", file=str(folder / "defect.obj"),
-                          inertia=mujoco.mjtMeshInertia.mjMESH_INERTIA_SHELL)
+                      inertia=mujoco.mjtMeshInertia.mjMESH_INERTIA_SHELL)
         loaded.add(name)
  
     spawned = []
