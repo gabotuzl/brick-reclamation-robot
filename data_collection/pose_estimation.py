@@ -5,7 +5,7 @@ from PIL import Image
 
 from sim.viewer import run_viewer
 from sim.objects import add_bricks, drop_brick, add_camera, add_gripper, look_at
-from sim.camera import overview_camera_snapshot, wrist_camera_snapshot, brick_labels
+from sim.camera import overview_camera_snapshot, brick_labels_pose_estimator
 
 SCENE = "assets/universal_robots_ur10e/scene.xml" 
 GRIPPER = "assets/robotiq_2f85/2f85.xml"
@@ -86,12 +86,12 @@ if __name__ == '__main__':
             # Overview camera takes a picture and saves the depth as well
             mujoco.mj_forward(model, data)
             rgb, depth = overview_camera_snapshot(data, renderer)
-            Image.fromarray(rgb).save(f"data/overview_camera/rgb_overview_{episode}_{view}.png")
-            np.save(f"data/depth/depth_overview_{episode}_{view}", depth)
+            Image.fromarray(rgb).save(f"data/pose_estimation/overview_camera/rgb_overview_{episode}_{view}.png")
+            np.save(f"data/pose_estimation/depth/depth_overview_{episode}_{view}", depth)
 
             # Bricks are labeled from the overview camera's picture, and saved
-            save_path = f'data/brick_labels/labels_{episode}_{view}'
-            brick_labels(model, data, renderer, N_BRICKS, save_path)
+            save_path = f'data/pose_estimation/brick_labels/labels_{episode}_{view}'
+            brick_labels_pose_estimator(model, data, renderer, N_BRICKS, save_path)
 
         if episode % 10 == 0:
             print(f"episode: {episode}, data collected: {episode * 5}")

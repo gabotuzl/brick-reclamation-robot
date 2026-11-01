@@ -5,7 +5,8 @@ from PIL import Image
 
 from sim.viewer import run_viewer
 from sim.objects import add_bricks, drop_brick, add_camera, add_gripper, look_at
-from sim.camera import overview_camera_snapshot, wrist_camera_snapshot, brick_labels_pose_estimator
+from sim.camera import wrist_camera_snapshot, brick_labels_wrist_classifier
+from sim.robot_movement import teleport_to_brick
 
 SCENE = "assets/universal_robots_ur10e/scene.xml" 
 GRIPPER = "assets/robotiq_2f85/2f85.xml"
@@ -14,7 +15,7 @@ PILE_CENTER = [0.6, 0.0]    # Position where the brick pile will form
 MAX_TILT = 180               # Max degrees of tilt allowed for each brick
 MAX_OFFSET = 0.1           # Max meters of XY offset for each brick
 
-N_EPISODES = 1000              # Number of episodes to collect data from
+N_EPISODES = 5              # Number of episodes to collect data from
 
 class Every:
     """True once per period of simulated time. This is to have control over the cycles of every separate component in the simulator"""
@@ -79,19 +80,21 @@ if __name__ == '__main__':
         # Builds the pile of bricks
         build_pile(model, data)
 
-        # Takes pictures with overview camera. The position of the camera is changed to increase amount of data with less compute
-        for view in range(5):
-            randomize_camera(model, cam_id)
+        # Chooses 5 brick in the pile and moves towards them, pointing the wrist camera at the current brick
 
-            # Overview camera takes a picture and saves the depth as well
+        chosen = [np.random.choice(np.arange(N_BRICKS - 10, N_BRICKS)) for _ in range(5)]  # Picks from 10 bricks which were dropped the last (better chance of being visible in the pile)
+
+        for i, brick_number in enumerate(chosen):
+            q = teleport_to_brick(model, data, data.body(f"brick_body_{brick_number}").xpos) # Teleports arm to wherever it needs to be to take the picture
+
+            # Wrist camera takes a picture and saves
             mujoco.mj_forward(model, data)
-            rgb, depth = overview_camera_snapshot(data, renderer)
-            Image.fromarray(rgb).save(f"data/pose_estimation/overview_camera/rgb_overview_{episode}_{view}.png")
-            np.save(f"data/pose_estimation/depth/depth_overview_{episode}_{view}", depth)
+            rgb = wrist_camera_snapshot(data, renderer)
+            Image.fromarray(rgb).save(f"data/classification/wrist/images/ep{episode}_brick{i}.png")
 
-            # Bricks are labeled from the overview camera's picture, and saved
-            save_path = f'data/pose_estimation/brick_labels/labels_{episode}_{view}'
-            brick_labels_pose_estimator(model, data, renderer, N_BRICKS, save_path)
+            # Bricks are labeled from the wrist camera's picture, and saved
+            save_path = f'data/classification/wrist/labels/ep{episode}_brick{i}'
+            brick_labels_wrist_classifier(model, data, renderer, brick_number, save_path)
 
         if episode % 10 == 0:
             print(f"episode: {episode}, data collected: {episode * 5}")
