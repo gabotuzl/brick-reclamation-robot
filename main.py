@@ -6,6 +6,9 @@ from PIL import Image
 from sim.viewer import run_viewer
 from sim.objects import add_bricks, drop_brick, add_camera, add_gripper
 
+from sim.camera import overview_camera_snapshot, wrist_camera_snapshot
+from sim.robot_movement import teleport_to_brick
+
 SCENE = "assets/universal_robots_ur10e/scene.xml" 
 GRIPPER = "assets/robotiq_2f85/2f85.xml"
 N_BRICKS = 50               # Number of bricks in total
@@ -59,6 +62,7 @@ if __name__ == '__main__':
 
     # TODO get a dataset for 
     # TODO Implement wrist camera training scene
+    c=1
 
     for _ in run_viewer(model,data):
 
@@ -66,6 +70,20 @@ if __name__ == '__main__':
         if next_brick < N_BRICKS and drop_brick_tick(data.time):
             drop_brick(data, next_brick)
             next_brick += 1
+        
+        if next_brick == N_BRICKS and c == 1:
+
+            q = teleport_to_brick(model, data, data.camera('overview').xpos) # Teleports arm to wherever it needs to be to take the picture
+
+            # Wrist camera takes a picture and saves
+            mujoco.mj_forward(model, data)
+            rgb = wrist_camera_snapshot(data, renderer)
+            Image.fromarray(rgb).save(f"wrist_pic.png")
+
+            mujoco.mj_forward(model, data)
+            rgb, depth = overview_camera_snapshot(data, renderer)
+            Image.fromarray(rgb).save(f"overview_pic.png")
+            c+=1
 
 
         

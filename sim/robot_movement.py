@@ -54,7 +54,6 @@ def ready_pose_facing(model, target_pos, camera="wrist_cam"):
     q[0] += (turn + np.pi) % (2 * np.pi) - np.pi            # shortest way round
     return q
 
-
 def teleport_to_brick(model, data, brick_pos, distance=0.40, camera="wrist_cam"):
     """Put the arm so the wrist camera is `distance` above brick_pos, looking straight down.
     brick_pos: the true position (data.body(f"brick_body_{i}").xpos) or the pose estimator's estimate."""
@@ -75,3 +74,5 @@ def teleport_to_brick(model, data, brick_pos, distance=0.40, camera="wrist_cam")
     if miss > 0.001:
         print(f"teleport_to_brick: camera {miss * 1000:.0f} mm from target, brick probably out of reach")
     return q
+
+# TODO create a path planning function using solve_ik
