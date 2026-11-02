@@ -75,4 +75,42 @@ def teleport_to_brick(model, data, brick_pos, distance=0.40, camera="wrist_cam")
         print(f"teleport_to_brick: camera {miss * 1000:.0f} mm from target, brick probably out of reach")
     return q
 
-# TODO create a path planning function using solve_ik
+def enable_gravity_compensation(spec, base="base"):
+    """Cancel gravity on the arm so the motors don't sag (about 1 cm otherwise). Only needed for
+    driving. Must be called on the spec before compiling: MuJoCo ignores it if switched on later."""
+    arm = spec.body(base)
+    for body in [arm] + list(arm.find_all(mujoco.mjtObj.mjOBJ_BODY)):
+        body.gravcomp = 1.0
+ 
+ 
+def move_arm(model, data, q, duration=1.5, settle=0.3):
+    """Drive the arm's motors from where they are now to joint angles q, smoothly."""
+    acts = [a for a in range(model.nu) if model.joint(model.actuator_trnid[a, 0]).name in ARM_JOINTS]
+    start = data.ctrl[acts].copy()
+    n = int(duration / model.opt.timestep)
+    for k in range(1, n + 1):
+        s = k / n
+        s = s * s * (3 - 2 * s)                              # smooth start and stop
+        data.ctrl[acts] = start + s * (np.asarray(q) - start)
+        mujoco.mj_step(model, data)
+    mujoco.mj_step(model, data, nstep=int(settle / model.opt.timestep))
+ 
+ 
+def drive_to_brick(model, data, brick_pos, distance=0.40, camera="wrist", safe_z=0.8, duration=1.5):
+    """Like teleport_to_brick, but drives there with the motors along a path that stays clear of
+    the pile: up to safe_z, across at that height, then straight down. Ends in the same pose."""
+    down = np.eye(3)                                         # camera looking straight down
+    cam = data.cam_xpos[model.camera(camera).id].copy()
+    target = np.asarray(brick_pos) + [0, 0, distance]
+    waypoints = [[cam[0], cam[1], max(cam[2], safe_z)],      # 1. lift
+                 [target[0], target[1], safe_z],              # 2. travel above the brick
+                 target]                                      # 3. descend
+    for wp in waypoints:
+        wp = np.asarray(wp, float)
+        q = solve_ik(model, ready_pose_facing(model, wp, camera), wp, down, camera)
+        move_arm(model, data, q, duration)
+ 
+    miss = np.linalg.norm(data.cam_xpos[model.camera(camera).id] - target)
+    if miss > 0.002:
+        print(f"drive_to_brick: camera {miss * 1000:.0f} mm from target, brick probably out of reach")
+    return q
