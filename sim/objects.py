@@ -127,6 +127,8 @@ def add_camera(spec, name, pos, target, fovy=60, parent=None):
     return body.add_camera(name=name, pos=pos, quat=look_at(pos, target), fovy=fovy)
 
 def add_gripper(spec, gripper_path):
+    """Attach the OnRobot 2FG14 to the UR10e flange. Its actuator is 'gripper/fingers_actuator':
+    ctrl = target opening between the fingertips in metres, 0.055 (closed) to 0.105 (open)."""
     gripper = mujoco.MjSpec.from_file(gripper_path)
     site = spec.site("attachment_site")     # The UR10e flange attachment site
-    site.attach_body(gripper.body("base_mount"), "gripper/", "")
+    site.attach_body(gripper.body("base_link"), "gripper/", "")

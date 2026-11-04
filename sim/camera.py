@@ -48,9 +48,9 @@ def brick_labels_pose_estimator(model, data, renderer, n_bricks, save_path, min_
         visible=np.array([l["visible"] for l in labels]),     # (N,)
     )
     
-def brick_labels_wrist_classifier(model, data, renderer, target, save_path, min_pixels=20):
-    """Labels for one wrist-camera image of the target brick (brick_body_{target})."""
-    renderer.update_scene(data, camera='wrist_cam')
+def brick_labels_wrist_classifier(model, data, renderer, target, save_path, min_pixels=20, camera='wrist_cam'):
+    """Labels for one image of the target brick (brick_body_{target}) from `camera` (the wrist camera by default)."""
+    renderer.update_scene(data, camera=camera)
     renderer.enable_segmentation_rendering()
     seg = renderer.render()[:, :, 0]          # HxW array, each value is the id of the geom seen there
     renderer.disable_segmentation_rendering()

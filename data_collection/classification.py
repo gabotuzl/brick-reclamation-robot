@@ -9,13 +9,18 @@ from sim.camera import wrist_camera_snapshot, brick_labels_wrist_classifier
 from sim.robot_movement import teleport_to_brick
 
 SCENE = "assets/universal_robots_ur10e/scene.xml" 
-GRIPPER = "assets/robotiq_2f85/2f85.xml"
+GRIPPER = "assets/onrobot_2fg14/2fg14.xml"
 N_BRICKS = 50               # Number of bricks in total
 PILE_CENTER = [0.6, 0.0]    # Position where the brick pile will form
 MAX_TILT = 180               # Max degrees of tilt allowed for each brick
 MAX_OFFSET = 0.1           # Max meters of XY offset for each brick
 
-N_EPISODES = 5              # Number of episodes to collect data from
+N_EPISODES = 1000           # Number of episodes to collect data from
+PREGRASP_DISTANCE = 0.18    # Metres from the brick's centre to the gripper's pinch point when the wrist picture is taken
+PHOTO_SHIFT = -0.03         # Metres the photo pose is shifted along the brick's length, away from the camera's side
+                            # (negative: toward it). Positive moves the brick up in the image, negative down. With
+                            # PREGRASP_DISTANCE these centre the brick's face vertically while keeping it clear of the gripper
+MAX_FACE_TILT = 60          # Max degrees between the brick's big face normal and straight up for it to count as flat
 
 class Every:
     """True once per period of simulated time. This is to have control over the cycles of every separate component in the simulator"""
@@ -33,6 +38,21 @@ def randomize_camera(model, cam_id, target=(*PILE_CENTER, 0.0)):
     pos = np.array(target) + [np.random.uniform(-0.2, 0.2), np.random.uniform(-1.0, 1.0), np.random.uniform(1.3, 1.8)]
     model.cam_pos[cam_id] = pos
     model.cam_quat[cam_id] = look_at(pos, target)
+
+def overview_pixels(model, data, renderer):
+    """How many pixels of each brick the overview camera sees (its visual geoms, defect included), indexed by brick number."""
+    renderer.update_scene(data, camera='overview')
+    renderer.enable_segmentation_rendering()
+    seg = renderer.render()[:, :, 0]
+    renderer.disable_segmentation_rendering()
+    ids, counts = np.unique(seg, return_counts=True)
+    per_geom = dict(zip(ids.tolist(), counts.tolist()))
+    pixels = []
+    for b in range(N_BRICKS):
+        vis = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, f"brick_vis_{b}")
+        defect = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, f"brick_defect_{b}")   # -1 for good bricks
+        pixels.append(per_geom.get(vis, 0) + (per_geom.get(defect, 0) if defect >= 0 else 0))
+    return pixels
 
 def build_pile(model, data):
     # Drops bricks in pile
@@ -56,12 +76,18 @@ if __name__ == '__main__':
     # Adds the objects into the scene
     add_bricks(spec, n_bricks=N_BRICKS, perfect_bricks=False)
     add_camera(spec, "overview", pos=[0.5, -1.0, 1.5], target=[0.5, 0.0, 0.0])
-    add_camera(spec, "wrist_cam", pos=[0, 0.1, 0], target=[0, 0.3, 0], parent="wrist_3_link")
+    # Off-axis, beside the 2FG14 body (8.5 cm from the tool axis, 7 cm out from the flange), aimed past the fingertips:
+    # the fingertips show at the bottom corners, and it clears a brick held flat by ~5 cm
+    add_camera(spec, "wrist_cam", pos=[0, 0.17, 0.085], target=[0, 0.36, 0], parent="wrist_3_link")
     add_gripper(spec, GRIPPER)
 
     # Compiling the model and setting up the data object
     model = spec.compile()
     data = mujoco.MjData(model)
+
+    # Near clip is znear * model extent, and the parked bricks make the extent ~20 m (a 0.2 m near clip, which hides
+    # the gripper). This pins it to 2 cm so the gripper always renders.
+    model.vis.map.znear = 0.02 / model.stat.extent
 
     # Loading the renderer, this is to be able to take pictures later on
     renderer = mujoco.Renderer(model, height=480, width=640)
@@ -76,16 +102,27 @@ if __name__ == '__main__':
     
     for episode in range(N_EPISODES):
         mujoco.mj_resetData(model, data)        # bricks back to their parked spots, time = 0
+        data.ctrl[model.actuator("gripper/fingers_actuator").id] = 0.105     # reset zeroes ctrl: open the 2FG14 fully (opening in metres)
 
         # Builds the pile of bricks
         build_pile(model, data)
 
-        # Chooses 5 brick in the pile and moves towards them, pointing the wrist camera at the current brick
-
-        chosen = [np.random.choice(np.arange(N_BRICKS - 10, N_BRICKS)) for _ in range(5)]  # Picks from 10 bricks which were dropped the last (better chance of being visible in the pile)
+        # The 5 bricks the overview camera sees best (most pixels), as the real robot would pick the bricks the pose
+        # estimator sees clearly: these are the exposed ones on top of the pile. Only bricks lying roughly flat (big face
+        # within MAX_FACE_TILT of straight up): in the real procedure the photo is taken once the brick is ready to grasp,
+        # so a brick on its side would already have been knocked flat; this stands in for that step.
+        pixels = overview_pixels(model, data, renderer)
+        flat = [b for b in range(N_BRICKS)
+                if abs(data.body(f"brick_body_{b}").xmat[8]) >= np.cos(np.radians(MAX_FACE_TILT))]   # xmat[8]: z of the brick's z axis
+        chosen = sorted((b for b in flat if pixels[b] > 0), key=lambda b: -pixels[b])[:5]
 
         for i, brick_number in enumerate(chosen):
-            q = teleport_to_brick(model, data, data.body(f"brick_body_{brick_number}").xpos) # Teleports arm to wherever it needs to be to take the picture
+            # Gripper approaches along the normal of the brick's upward big face, jaws across its width. The wrist camera
+            # sits on the side of the brick's -x axis (+x if the brick is upside down); shifting the pose along the other way
+            # moves the brick up in the image, toward it moves the brick down (see PHOTO_SHIFT).
+            body = data.body(f"brick_body_{brick_number}")
+            away_from_camera = np.sign(body.xmat[8]) * body.xmat.reshape(3, 3)[:, 0]
+            q = teleport_to_brick(model, data, body.xpos + PHOTO_SHIFT * away_from_camera, body.xmat, distance=PREGRASP_DISTANCE)
 
             # Wrist camera takes a picture and saves
             mujoco.mj_forward(model, data)

@@ -9,14 +9,19 @@ ARM_JOINTS = ["shoulder_pan_joint", "shoulder_lift_joint", "elbow_joint",
 READY = np.array([-1.5708, -1.5708, 1.5708, -1.5708, -1.5708, 0.0])
 
 
-def solve_ik(model, start_q, target_pos, target_mat, camera="wrist_cam", iters=500):
-    """Joint angles q that put the camera at target_pos with orientation target_mat (3x3),
-    starting the search from start_q. Works on a scratch copy, so nothing in the scene moves."""
+def solve_ik(model, start_q, target_pos, target_mat, camera="wrist_cam", iters=500, site=None):
+    """Joint angles q that put the camera (or, if given, the site) at target_pos with orientation
+    target_mat (3x3), starting the search from start_q. Works on a scratch copy, so nothing in the scene moves."""
     d = mujoco.MjData(model)
     qadr = [model.joint(j).qposadr[0] for j in ARM_JOINTS]
     dadr = [model.joint(j).dofadr[0] for j in ARM_JOINTS]
     d.qpos[qadr] = start_q
-    cam = model.camera(camera).id
+    if site is None:
+        cam = model.camera(camera).id
+        frame_pos, frame_mat, frame_body = (lambda: d.cam_xpos[cam]), (lambda: d.cam_xmat[cam]), model.cam_bodyid[cam]
+    else:
+        sid = model.site(site).id
+        frame_pos, frame_mat, frame_body = (lambda: d.site_xpos[sid]), (lambda: d.site_xmat[sid]), model.site_bodyid[sid]
     jacp, jacr = np.zeros((3, model.nv)), np.zeros((3, model.nv))
     q_target, q_cam, q_diff, rot_err = np.zeros(4), np.zeros(4), np.zeros(4), np.zeros(3)
     mujoco.mju_mat2Quat(q_target, target_mat.flatten())
@@ -25,15 +30,15 @@ def solve_ik(model, start_q, target_pos, target_mat, camera="wrist_cam", iters=5
         mujoco.mj_kinematics(model, d)
         mujoco.mj_comPos(model, d)
         mujoco.mj_camlight(model, d)                         # cameras aren't updated by mj_kinematics
-        pos_err = target_pos - d.cam_xpos[cam]
-        mujoco.mju_mat2Quat(q_cam, d.cam_xmat[cam])
+        pos_err = target_pos - frame_pos()
+        mujoco.mju_mat2Quat(q_cam, frame_mat())
         mujoco.mju_negQuat(q_cam, q_cam)
         mujoco.mju_mulQuat(q_diff, q_target, q_cam)          # rotation still needed
         mujoco.mju_quat2Vel(rot_err, q_diff, 1.0)
         err = np.concatenate([pos_err, rot_err])
         if np.linalg.norm(err) < 1e-5:
             break
-        mujoco.mj_jac(model, d, jacp, jacr, d.cam_xpos[cam], model.cam_bodyid[cam])
+        mujoco.mj_jac(model, d, jacp, jacr, frame_pos(), frame_body)
         J = np.vstack([jacp, jacr])[:, dadr]                 # only the 6 arm joints
         step = J.T @ np.linalg.solve(J @ J.T + 1e-3 * np.eye(6), err)
         d.qpos[qadr] += step * min(1.0, 0.2 / np.linalg.norm(step))   # small steps, no wild jumps
@@ -54,12 +59,19 @@ def ready_pose_facing(model, target_pos, camera="wrist_cam"):
     q[0] += (turn + np.pi) % (2 * np.pi) - np.pi            # shortest way round
     return q
 
-def teleport_to_brick(model, data, brick_pos, distance=0.40, camera="wrist_cam"):
-    """Put the arm so the wrist camera is `distance` above brick_pos, looking straight down.
-    brick_pos: the true position (data.body(f"brick_body_{i}").xpos) or the pose estimator's estimate."""
-    target_pos = np.asarray(brick_pos) + [0, 0, distance]
-    target_mat = np.eye(3)        # camera axes = world axes: it looks along -z, i.e. straight down
-    q = solve_ik(model, ready_pose_facing(model, target_pos, camera), target_pos, target_mat, camera)
+def teleport_to_brick(model, data, brick_pos, brick_mat=None, distance=0.10, site="gripper/pinch"):
+    """Put the arm so the gripper faces the brick's upward big face: its pinch point (centre of the fingertip
+    pads) `distance` from brick_pos along that face's normal, approaching straight into the face, with the jaws
+    across the brick's width.
+    brick_pos, brick_mat: the brick's position and orientation, true (data.body(f"brick_body_{i}").xpos / .xmat)
+    or the pose estimator's estimate. Brick axes: x = length, y = width, z = thickness (normal to the big faces).
+    brick_mat=None: approach straight down."""
+    brick_mat = np.eye(3) if brick_mat is None else np.asarray(brick_mat).reshape(3, 3)
+    normal = brick_mat[:, 2] if brick_mat[2, 2] >= 0 else -brick_mat[:, 2]   # whichever big face points up
+    approach, jaw = -normal, brick_mat[:, 1]
+    target_mat = np.column_stack([jaw, np.cross(approach, jaw), approach])  # gripper: x = jaws, z = approach
+    target_pos = np.asarray(brick_pos) + normal * distance
+    q = solve_ik(model, ready_pose_facing(model, target_pos), target_pos, target_mat, site=site)
 
     for name, qi in zip(ARM_JOINTS, q):
         j = model.joint(name)
@@ -70,9 +82,9 @@ def teleport_to_brick(model, data, brick_pos, distance=0.40, camera="wrist_cam")
             data.ctrl[a] = data.qpos[model.jnt_qposadr[model.actuator_trnid[a, 0]]]
     mujoco.mj_forward(model, data)
 
-    miss = np.linalg.norm(data.cam_xpos[model.camera(camera).id] - target_pos)
+    miss = np.linalg.norm(data.site(site).xpos - target_pos)
     if miss > 0.001:
-        print(f"teleport_to_brick: camera {miss * 1000:.0f} mm from target, brick probably out of reach")
+        print(f"teleport_to_brick: gripper {miss * 1000:.0f} mm from target, brick probably out of reach")
     return q
 
 def enable_gravity_compensation(spec, base="base"):

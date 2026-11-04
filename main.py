@@ -10,7 +10,7 @@ from sim.camera import overview_camera_snapshot, wrist_camera_snapshot
 from sim.robot_movement import teleport_to_brick
 
 SCENE = "assets/universal_robots_ur10e/scene.xml" 
-GRIPPER = "assets/robotiq_2f85/2f85.xml"
+GRIPPER = "assets/onrobot_2fg14/2fg14.xml"
 N_BRICKS = 50               # Number of bricks in total
 PILE_CENTER = [0.6, 0.0]    # Position where the brick pile will form
 MAX_TILT = 180               # Max degrees of tilt allowed for each brick
@@ -50,6 +50,7 @@ if __name__ == '__main__':
 
     # Setting the arm in a position that is out of the way, just in case. UR10e has 6 joints
     data.ctrl[:6] = [0, -1.3, 0, 0, 0, 0]
+    data.ctrl[model.actuator("gripper/fingers_actuator").id] = 0.105     # 2FG14: target opening in metres, 0.055 (closed) to 0.105 (open)
 
     # Setting up the ticks for the components in the simulator
     drop_brick_tick = Every(5)

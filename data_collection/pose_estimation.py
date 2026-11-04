@@ -8,7 +8,7 @@ from sim.objects import add_bricks, drop_brick, add_camera, add_gripper, look_at
 from sim.camera import overview_camera_snapshot, brick_labels_pose_estimator
 
 SCENE = "assets/universal_robots_ur10e/scene.xml" 
-GRIPPER = "assets/robotiq_2f85/2f85.xml"
+GRIPPER = "assets/onrobot_2fg14/2fg14.xml"
 N_BRICKS = 50               # Number of bricks in total
 PILE_CENTER = [0.6, 0.0]    # Position where the brick pile will form
 MAX_TILT = 180               # Max degrees of tilt allowed for each brick
@@ -75,6 +75,7 @@ if __name__ == '__main__':
     
     for episode in range(N_EPISODES):
         mujoco.mj_resetData(model, data)        # bricks back to their parked spots, time = 0
+        data.ctrl[model.actuator("gripper/fingers_actuator").id] = 0.105     # reset zeroes ctrl: open the 2FG14 fully (opening in metres)
 
         # Builds the pile of bricks
         build_pile(model, data)

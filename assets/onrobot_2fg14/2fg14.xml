@@ -1,0 +1,110 @@
+<!--
+  OnRobot 2FG14 parallel gripper, fingertips mounted "outwards".
+
+  Derived from OnRobot's official ROS 2 description (github.com/OnRobot/onrobot-ros2, commit 1b24536,
+  BSD-3-Clause, see LICENSE):
+    - kinematics, masses and inertias from onrobot_2fg14/urdf/onrobot_2fg14_realmesh_macro.xacro
+    - collision boxes from onrobot_2fg14/urdf/onrobot_2fg14_macro.xacro (the "simplemesh" variant)
+    - meshes/finger_base_link.stl and meshes/fingertip_link.stl copied unchanged; meshes/base_link.stl
+      decimated from 321,756 to 19,922 faces (1 mm vertex clustering) to fit MuJoCo's 200,000-face limit
+  Converted with xacro + MuJoCo's URDF importer, then hand-edited: top body, pad friction, tendon and actuator.
+
+  Geometry (outwards fingertips): the fingertip plates sit on the outside of each finger, so the opening
+  between the plates runs from 55 mm (joints at 0, fully closed) to 105 mm (joints at 0.025, fully open).
+  It grips the brick's ~90 mm width; the ~50 mm thickness is below the 55 mm minimum.
+
+  Control: ctrl = target opening between the fingertip plates in metres, 0.055 (closed) to 0.105 (open).
+  The servo saturates at forcerange, so a blocked grip squeezes with ~100 N per finger (the real gripper's
+  force is adjustable 40-280 N). Fingertip friction 0.4 is OnRobot's NBR value from the URDF's Gazebo tags,
+  which OnRobot describes as a simulation input, not a guaranteed figure.
+-->
+<mujoco model="onrobot_2fg14">
+  <compiler angle="radian" meshdir="meshes" autolimits="true"/>
+
+  <default>
+    <default class="2fg14">
+      <default class="visual">
+        <geom type="mesh" contype="0" conaffinity="0" group="2" density="0"/>
+      </default>
+      <default class="collision">
+        <geom type="box" group="3"/>
+        <default class="pad">
+          <!-- condim 4 + torsional friction: mu 0.4 times the mean radius of the 45 x 45 mm pad (~17 mm) -->
+          <geom condim="4" friction="0.4 0.007 0.0001" priority="1" solref="0.004 1" solimp="0.95 0.99 0.001"/>
+        </default>
+      </default>
+      <!-- Damping lives on the joints (integrated implicitly, so stable with the scene's Euler integrator at 2 ms;
+           actuator kv this large would chatter). 400 N s/m caps the fingers near ~0.25 m/s at full force,
+           within the real 2FG14's 16-450 mm/s. -->
+      <joint type="slide" range="0 0.025" armature="0.01" damping="400"/>
+    </default>
+  </default>
+
+  <asset>
+    <material name="body" rgba="0.75 0.75 0.75 1"/>
+    <material name="finger" rgba="0.75294 0.75294 0.75294 1"/>
+    <material name="pad" rgba="0.15 0.15 0.15 1"/>
+    <mesh name="base_link" file="base_link.stl"/>
+    <mesh name="finger_base_link" file="finger_base_link.stl"/>
+    <mesh name="fingertip_link" file="fingertip_link.stl"/>
+  </asset>
+
+  <worldbody>
+    <body name="base_link" childclass="2fg14">
+      <inertial pos="-0.00015729 3.543e-05 0.069388" mass="1.4087"
+        fullinertia="0.0011866 0.0019997 0.0019805 -1.0464e-07 3.7576e-07 -2.7094e-07"/>
+      <geom class="visual" mesh="base_link" material="body"/>
+      <geom class="collision" size="0.0575 0.035 0.059625" pos="0 0 0.057025"/>
+      <!-- centre of the fingertip pads: a grasp / tool-centre-point reference -->
+      <site name="pinch" pos="0 0 0.1465" size="0.005" rgba="0.9 0.9 0.9 1" group="5"/>
+
+      <body name="right_finger" pos="0.017995 0 0.117" quat="0 0.707107 0 0.707107">
+        <inertial pos="0.0113781 0 0.00580586" quat="0 0.727092 0 0.68654" mass="0.067402"
+          diaginertia="2.45775e-05 2.00004e-05 1.07563e-05"/>
+        <joint name="right_finger_joint"/>
+        <geom class="visual" mesh="finger_base_link" material="finger"/>
+        <geom class="visual" mesh="fingertip_link" material="pad"/>
+        <geom class="pad" name="right_pad" size="0.02265 0.0225 0.003" pos="0.029435 0 0.0125"/>
+        <geom class="collision" size="0.00335 0.0225 0.0129" pos="0.00335 0 0.002403"/>
+      </body>
+
+      <body name="left_finger" pos="-0.017995 0 0.117" quat="0.707107 0 -0.707107 0">
+        <inertial pos="0.0113868 0 0.00580586" quat="0 0.727062 0 0.686572" mass="0.067402"
+          diaginertia="2.45827e-05 2.00058e-05 1.07564e-05"/>
+        <joint name="left_finger_joint"/>
+        <geom class="visual" mesh="finger_base_link" material="finger"/>
+        <geom class="visual" mesh="fingertip_link" material="pad"/>
+        <geom class="pad" name="left_pad" size="0.02265 0.0225 0.003" pos="0.029435 0 0.0125"/>
+        <geom class="collision" size="0.00335 0.0225 0.0129" pos="0.00335 0 0.002403"/>
+      </body>
+    </body>
+  </worldbody>
+
+  <contact>
+    <exclude body1="base_link" body2="right_finger"/>
+    <exclude body1="base_link" body2="left_finger"/>
+  </contact>
+
+  <!-- Both fingers move together (the URDF's mimic joint). The tendon averages them for the actuator. -->
+  <tendon>
+    <fixed name="split">
+      <joint joint="right_finger_joint" coef="0.5"/>
+      <joint joint="left_finger_joint" coef="0.5"/>
+    </fixed>
+  </tendon>
+
+  <equality>
+    <joint joint1="left_finger_joint" joint2="right_finger_joint" solimp="0.95 0.99 0.001" solref="0.005 1"/>
+  </equality>
+
+  <!--
+    Position servo on the opening: width = 0.055 + 2 * tendon_length, so with kp = 20000:
+      force = kp/2 * ctrl - kp * 0.055/2 - kp * length = 10000 * ctrl - 550 - 20000 * length
+    clamped to +-200 (tendon force; each finger gets half, i.e. up to 100 N squeeze per finger).
+    Damping is on the joints (see the default class), not here.
+  -->
+  <actuator>
+    <general class="2fg14" name="fingers_actuator" tendon="split" ctrlrange="0.055 0.105" forcerange="-200 200"
+      biastype="affine" gainprm="10000 0 0" biasprm="-550 -20000 0"/>
+  </actuator>
+</mujoco>
