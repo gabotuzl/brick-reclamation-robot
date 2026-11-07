@@ -7,16 +7,17 @@ from sim.viewer import run_viewer
 from sim.objects import add_bricks, drop_brick, add_camera, add_gripper, look_at
 from sim.camera import wrist_camera_snapshot, brick_labels_wrist_classifier
 from sim.robot_movement import teleport_to_brick
+from config import CONFIG
 
-SCENE = "assets/universal_robots_ur10e/scene.xml" 
-GRIPPER = "assets/onrobot_2fg14/2fg14.xml"
+SCENE = CONFIG.scene_path
+GRIPPER = CONFIG.gripper_path
 N_BRICKS = 50               # Number of bricks in total
 PILE_CENTER = [0.6, 0.0]    # Position where the brick pile will form
 MAX_TILT = 180               # Max degrees of tilt allowed for each brick
 MAX_OFFSET = 0.1           # Max meters of XY offset for each brick
 
 N_EPISODES = 1000           # Number of episodes to collect data from
-PREGRASP_DISTANCE = 0.18    # Metres from the brick's centre to the gripper's pinch point when the wrist picture is taken
+PREGRASP_DISTANCE = CONFIG.pregrasp_distance    # Metres from the brick's centre to the gripper's pinch point when the wrist picture is taken
 PHOTO_SHIFT = -0.03         # Metres the photo pose is shifted along the brick's length, away from the camera's side
                             # (negative: toward it). Positive moves the brick up in the image, negative down. With
                             # PREGRASP_DISTANCE these centre the brick's face vertically while keeping it clear of the gripper

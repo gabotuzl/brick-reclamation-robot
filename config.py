@@ -1,0 +1,36 @@
+"""
+Setting any env parameters here, to avoid spaghetti code
+"""
+
+from dataclasses import dataclass
+from typing import ClassVar
+
+import numpy as np
+
+
+@dataclass(frozen=True)
+class Config:
+
+    scene_path: ClassVar[str] = "assets/universal_robots_ur10e/scene.xml"    # Main scene
+    gripper_path: ClassVar[str] = "assets/onrobot_2fg14/2fg14.xml"           # Gripper's location in files
+
+    obs_clip : ClassVar[float] = 5.0            # Maximum allowed obs (clipped at +- 5.0)
+    control_hz: ClassVar[int] = 20              # 20 Hz how often the policy is run
+    pregrasp_distance: ClassVar[float] = 0.18   # Distance at which the grasping policy starts 
+
+
+
+
+    # Home arm position (elbow up, wrist down) including open 2FG14 gripper (0.105 the max opening)
+    home_config: ClassVar[list] = [-1.5708, -1.5708, 1.5708, -1.5708, -1.5708, 0.0, 0.105] 
+
+    # List of the arm joint of UR10e
+    arm_joints: ClassVar[list] = ["shoulder_pan_joint", "shoulder_lift_joint", "elbow_joint",
+              "wrist_1_joint", "wrist_2_joint", "wrist_3_joint"]
+
+    model_tolerance = 1e-12
+    model_iterations = 200
+
+ 
+
+CONFIG = Config()

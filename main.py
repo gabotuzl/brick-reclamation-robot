@@ -9,8 +9,10 @@ from sim.objects import add_bricks, drop_brick, add_camera, add_gripper
 from sim.camera import overview_camera_snapshot, wrist_camera_snapshot
 from sim.robot_movement import teleport_to_brick
 
-SCENE = "assets/universal_robots_ur10e/scene.xml" 
-GRIPPER = "assets/onrobot_2fg14/2fg14.xml"
+from config import CONFIG
+
+SCENE = CONFIG.SCENE
+GRIPPER = CONFIG.GRIPPER
 N_BRICKS = 50               # Number of bricks in total
 PILE_CENTER = [0.6, 0.0]    # Position where the brick pile will form
 MAX_TILT = 180               # Max degrees of tilt allowed for each brick
@@ -59,10 +61,7 @@ if __name__ == '__main__':
     control_tick = Every(100)
     picture_tick = Every(1)
     
-    counter=0 # TODO DELETE THIS LATER, it's for testing
-
-    # TODO get a dataset for 
-    # TODO Implement wrist camera training scene
+    counter=0 
     c=1
 
     for _ in run_viewer(model,data):

@@ -7,10 +7,10 @@ The RL scheme will involve:
 - curriculum training on the grasping:
     - grab a single perfect brick in a set fixed position and lift it slightly up
     - grab a single perfect brick in a random planar position and lift it slightly up
-    - grab a single perfect brick in a 6 DOF randomized position and move it to a specified position near the pickup spot
-    - grab any type of brick in a randomized position and move it anywhere in the workspace
-    - grab a specific brick from a small pile of bricks and move it anywhere in the workspace
-    - grab a specific brick from a pile of bricks and move it anywhere in the workspace
+    - grab a single perfect brick in a 6 DOF randomized position and lift it up 10cm from its starting pos
+    - grab any type of brick in a randomized position and lift it up 10cm from its starting pos
+    - grab a specific brick from a small pile of bricks and lift it up 10cm from its starting pos
+    - grab a specific brick from a pile of bricks and lift it up 10cm from its starting pos
 - Reward design will be gated depending on the phase of the task. First reach, then grasp, then lift and move.
     - First phase of reaching is measuring the distance between the pose and the gripper, the maximum reward is 1.
     - Second phase of grasping is measuring the force the gripper is exerting on the brick and making sure it is enough to lift it, maximum reward is 2 now.

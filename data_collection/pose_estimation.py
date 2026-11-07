@@ -6,9 +6,10 @@ from PIL import Image
 from sim.viewer import run_viewer
 from sim.objects import add_bricks, drop_brick, add_camera, add_gripper, look_at
 from sim.camera import overview_camera_snapshot, brick_labels_pose_estimator
+from config import CONFIG
 
-SCENE = "assets/universal_robots_ur10e/scene.xml" 
-GRIPPER = "assets/onrobot_2fg14/2fg14.xml"
+SCENE = CONFIG.scene_path
+GRIPPER = CONFIG.gripper_path
 N_BRICKS = 50               # Number of bricks in total
 PILE_CENTER = [0.6, 0.0]    # Position where the brick pile will form
 MAX_TILT = 180               # Max degrees of tilt allowed for each brick
@@ -69,7 +70,6 @@ if __name__ == '__main__':
     data.ctrl[:6] = [0, -1.3, 0, 0, 0, 0]
 
     # Setting up the ticks for the components in the simulator
-    drop_brick_tick = Every(5)
     cam_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "overview")
     
     
