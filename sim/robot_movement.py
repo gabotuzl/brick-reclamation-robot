@@ -125,4 +125,7 @@ def drive_to_brick(model, data, brick_pos, distance=0.40, camera="wrist", safe_z
     miss = np.linalg.norm(data.cam_xpos[model.camera(camera).id] - target)
     if miss > 0.002:
         print(f"drive_to_brick: camera {miss * 1000:.0f} mm from target, brick probably out of reach")
-    return q
+    return 
+    
+
+# TODO Add a brick toppler function to script the toppling over of bricks on their side or standing tall

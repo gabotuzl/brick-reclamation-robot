@@ -95,7 +95,7 @@ def random_tilt(max_tilt=180):
     angle = np.deg2rad(np.random.uniform(0, max_tilt))
     return [np.cos(angle / 2), *(np.sin(angle / 2) * axis)] # Converting axis-angle into quaaternions and returning
 
-def drop_brick(data, i, brick_dim=[0.190, 0.090, 0.057], pile_center=[0.6, 0.0], max_offset=0.1):
+def drop_brick(data, i, brick_dim=[0.190, 0.090, 0.057], pile_center=CONFIG.pile_center, max_offset=0.1):
     """ Moves brick to the pile's center and drops it with a random pose """ 
     top = max([data.body(f"brick_body_{j}").xpos[2] for j in range(i)], default=0) # Checks every brick's Z position and finds which one is the highest in the pile
     xy = np.array(pile_center) + np.random.uniform(-max_offset, max_offset, 2) # Chooses a random XY position offset from the pile's center
@@ -105,6 +105,18 @@ def drop_brick(data, i, brick_dim=[0.190, 0.090, 0.057], pile_center=[0.6, 0.0],
     # Setting the brick's position (qpos) and setting its velocities (qvel, set to 0)
     brick_joint.qpos[:] = [*xy, top + max(brick_dim), *random_tilt()] # x y z qw qx qy qz
     brick_joint.qvel[:] = 0 #vx vy vz wx wy wz
+
+def build_pile(model, data, n_bricks=N_BRICKS):
+    # Drops bricks in pile
+    drop_brick_tick = Every(5)
+    for i in range(n_bricks):
+        while not drop_brick_tick(data.time):
+            mujoco.mj_step(model, data)
+
+        drop_brick(data, i)
+    
+    for _ in range(int(1 / model.opt.timestep)):
+        mujoco.mj_step(model, data) # allows time for the pile to settle
 
 def look_at(pos, target, up=(0, 0, 1)):
     """Quaternion that points a camera at pos toward target. This is used after the camera is spawned into the scene"""

@@ -11,7 +11,7 @@ from config import CONFIG
 SCENE = CONFIG.scene_path
 GRIPPER = CONFIG.gripper_path
 N_BRICKS = 50               # Number of bricks in total
-PILE_CENTER = [0.6, 0.0]    # Position where the brick pile will form
+PILE_CENTER = CONFIG.pile_center    # Position where the brick pile will form
 MAX_TILT = 180               # Max degrees of tilt allowed for each brick
 MAX_OFFSET = 0.1           # Max meters of XY offset for each brick
 
@@ -33,20 +33,7 @@ def randomize_camera(model, cam_id, target=(*PILE_CENTER, 0.0)):
     pos = np.array(target) + [np.random.uniform(-0.2, 0.2), np.random.uniform(-1.0, 1.0), np.random.uniform(1.3, 1.8)]
     model.cam_pos[cam_id] = pos
     model.cam_quat[cam_id] = look_at(pos, target)
-
-def build_pile(model, data):
-    # Drops bricks in pile
-    drop_brick_tick = Every(5)
-    for i in range(N_BRICKS):
-        while not drop_brick_tick(data.time):
-            mujoco.mj_step(model, data)
-
-        drop_brick(data, i)
-    
-    for _ in range(int(1 / model.opt.timestep)):
-        mujoco.mj_step(model, data) # allows time for the pile to settle
         
-
 if __name__ == '__main__':
     # Loading the scene
     spec = mujoco.MjSpec.from_file(SCENE)

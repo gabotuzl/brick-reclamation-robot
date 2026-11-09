@@ -17,6 +17,8 @@ class Config:
     obs_clip : ClassVar[float] = 5.0            # Maximum allowed obs (clipped at +- 5.0)
     control_hz: ClassVar[int] = 20              # 20 Hz how often the policy is run
     pregrasp_distance: ClassVar[float] = 0.18   # Distance at which the grasping policy starts 
+    pile_center: ClassVar[list] = [0.6, 0.0]
+    workspace_radius: ClassVar[float] = 0.25    # Allowable workspace radius from the pile center
 
 
 

@@ -4,7 +4,7 @@ import numpy as np
 from PIL import Image
 
 from sim.viewer import run_viewer
-from sim.objects import add_bricks, drop_brick, add_camera, add_gripper, look_at
+from sim.objects import add_bricks, drop_brick, add_camera, add_gripper, look_at, build_pile
 from sim.camera import wrist_camera_snapshot, brick_labels_wrist_classifier
 from sim.robot_movement import teleport_to_brick
 from config import CONFIG
@@ -40,7 +40,7 @@ def randomize_camera(model, cam_id, target=(*PILE_CENTER, 0.0)):
     model.cam_pos[cam_id] = pos
     model.cam_quat[cam_id] = look_at(pos, target)
 
-def overview_pixels(model, data, renderer):
+def overview_pixels(model, data, renderer, n_bricks=N_BRICKS):
     """How many pixels of each brick the overview camera sees (its visual geoms, defect included), indexed by brick number."""
     renderer.update_scene(data, camera='overview')
     renderer.enable_segmentation_rendering()
@@ -49,25 +49,12 @@ def overview_pixels(model, data, renderer):
     ids, counts = np.unique(seg, return_counts=True)
     per_geom = dict(zip(ids.tolist(), counts.tolist()))
     pixels = []
-    for b in range(N_BRICKS):
+    for b in range(n_bricks):
         vis = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, f"brick_vis_{b}")
         defect = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, f"brick_defect_{b}")   # -1 for good bricks
         pixels.append(per_geom.get(vis, 0) + (per_geom.get(defect, 0) if defect >= 0 else 0))
     return pixels
-
-def build_pile(model, data):
-    # Drops bricks in pile
-    drop_brick_tick = Every(5)
-    for i in range(N_BRICKS):
-        while not drop_brick_tick(data.time):
-            mujoco.mj_step(model, data)
-
-        drop_brick(data, i)
-    
-    for _ in range(int(1 / model.opt.timestep)):
-        mujoco.mj_step(model, data) # allows time for the pile to settle
         
-
 if __name__ == '__main__':
     # Loading the scene
     spec = mujoco.MjSpec.from_file(SCENE)
