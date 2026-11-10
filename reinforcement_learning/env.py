@@ -1,34 +1,39 @@
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 import gymnasium as gym
+import numpy as np
+import mujoco
+from config import CONFIG
 
-from objects import add_bricks, add_camera, add_gripper, build_pile
+
+
+from sim.objects import add_bricks, add_camera, add_gripper, build_pile
 from data_collection.wrist_classification import overview_pixels
+from sim.robot_movement import teleport_to_brick, enable_gravity_compensation
 
 @dataclass(frozen=True)
-class Stage:
-    n_bricks: int = 1
-    pose_mode: str = "fixed"      # "fixed" | "planar" | "full6d"
-    pose_noise_pos: float = 0.0   # metres
-    pose_noise_rot: float = 0.0   # radians
-    damaged_frac: float = 0.0
-    w_reach: float = 1.0          # same terms every stage, weights vary
-    w_lift: float = 1.0
+class Stage:        
+    name: str = 'fixed'        # "fixed" | "planar" | "small_pile" | "medium_pile" | "full_pile"
+    pos_noise: float = 0.0     # meters, noise added to the brick position to simulate estimation error
+    rot_noise: float = 0.0     # radians, same for orientation ^
 
-STAGES = [
-    Stage(),
-    Stage(pose_mode="planar"),
-    Stage(pose_mode="full6d", pose_noise_pos=0.003, damaged_frac=0.3),
-    Stage(n_bricks=6, pose_mode="full6d", pose_noise_pos=0.005, damaged_frac=0.3, w_reach=0.5),
-    Stage(n_bricks=20, pose_mode="full6d", pose_noise_pos=0.008, damaged_frac=0.4, w_reach=0.3),
+CURRICULUM = [
+    Stage(name='fixed', pos_noise=0.0, rot_noise=0.0),
+    Stage(name='planar', pos_noise=0.0, rot_noise=0.0),
+    Stage(name='small_pile', pos_noise=0.0, rot_noise=0.0),
+    Stage(name='medium_pile', pos_noise=0.0, rot_noise=0.0),
+    Stage(name='full_pile', pos_noise=0.0, rot_noise=0.0),
 ]
 
 
 class BrickGraspEnv(gym.Env):
 
-    def __init__(self, seed=None):
+    def __init__(self, stage, seed=None):
         super().__init__()
         np.random.seed(seed) # To make sure every parallel env has a different global np.random seed since some functions don't use self.np_random
 
+
+        # This is the object that has the info on the stages, their parameters, etc
+        self.stage = stage
         
         # State consists of: 
         # 6 Joint angles --> Normalized by q/ctrlrange to [-1,1]
@@ -45,26 +50,30 @@ class BrickGraspEnv(gym.Env):
 
         # Setting up the observation space
         self.observation_space = gym.spaces.Dict({
-            "image": spaces.Box(0, 255, (84, 84, 3), np.uint8),
-            "state": spaces.Box(-CONFIG.obs_clip, CONFIG.obs_clip, (self.obs_size,), np.float32),
+            "image": gym.spaces.Box(0, 255, (84, 84, 3), np.uint8),
+            "state": gym.spaces.Box(-CONFIG.obs_clip, CONFIG.obs_clip, (self.obs_size,), np.float32),
         })
 
         # Will get scaled in step()
-        self.action_space = space.Box(low=-1.0, high=1.0, shape=(7,), dtype=np.float32)
+        self.action_space = gym.spaces.Box(low=-1.0, high=1.0, shape=(7,), dtype=np.float32)
 
         # Setting up the MuJoCo environment and options
-        self.spec = mujoco.MjSpec.from_file(SCENE)
+        self.spec = mujoco.MjSpec.from_file(CONFIG.scene_path)
         self.spec.option.cone = mujoco.mjtCone.mjCONE_ELLIPTIC      # true round friction cone instead of the default pyramid approximation
         self.spec.option.impratio = 10                              # friction 10x stiffer than normal contact, so bricks resist sliding
+        enable_gravity_compensation(self.spec)                      # Correcting for the gravity sag of the arm
+
 
         # Adding the objects into the scene
         self.bricks = add_bricks(self.spec, perfect_bricks=False, n_bricks=50, p_damaged=0.5) # self.bricks is a dict of the bricks and their flags
-        add_camera(self.spec, "wrist_cam", pos=[0, 0.1, 0], target=[0, 0.3, 0], parent="wrist_3_link")
+        add_camera(self.spec, "wrist_cam", pos=[0, 0.17, 0.085], target=[0, 0.36, 0], parent="wrist_3_link")
+        add_camera(self.spec, "overview", pos=[0.5, -1.0, 1.5], target=[0.5, 0.0, 0.0])
         add_gripper(self.spec, CONFIG.gripper_path)
 
         # Compiling the model and setting up the data object
-        self.model = spec.compile()
+        self.model = self.spec.compile()
         self.data = mujoco.MjData(self.model)
+        self.model.vis.map.znear = 0.02 / self.model.stat.extent# This is for the wrist camera to be able to see the gripper
 
         # Loading the renderer, this is to be able to take pictures later on. Pics are 84x84 RGB
         self.renderer = mujoco.Renderer(self.model, height=84, width=84)
@@ -74,220 +83,320 @@ class BrickGraspEnv(gym.Env):
 
         # Setting the arm in a position that is out of the way, and elbow up with wrist down, and gripper open
         self.data.ctrl[:7] = CONFIG.home_config
-        self.previous_action = self.data.ctrl[:7].copy()
 
         # Setting up values to be used later
         self.ctrl_range = self.model.actuator_ctrlrange # The ranges given to every actuator
         self.n_substeps = round((1 / CONFIG.control_hz) / self.model.opt.timestep)
         self.dt = self.n_substeps * self.model.opt.timestep
-        self.joint_angle_slices = [model.joint(j).qposadr[0] for j in CONFIG.arm_joints]   # Collect the addresses of joint angles and velocities
-        self.joint_velocity_slices = [model.joint(j).dofadr[0]  for j in CONFIG.arm_joints]# (in qpos and qvel, respectively) for easier lookup later
-        self.gripper_id = self.model.actuator("gripper/fingeres_actuator").id
+        self.joint_angle_slices = [self.model.joint(j).qposadr[0] for j in CONFIG.arm_joints]   # Collect the addresses of joint angles and velocities
+        self.joint_velocity_slices = [self.model.joint(j).dofadr[0]  for j in CONFIG.arm_joints]# (in qpos and qvel, respectively) for easier lookup later
+        self.gripper_id = self.model.actuator("gripper/fingers_actuator").id
+        self.pinch_id = self.model.site("gripper/pinch").id
         self.pregrasp_distance = CONFIG.pregrasp_distance
+        self.previous_action = np.array([0, 0, 0, 0, 0, 0, 1.0], dtype=np.float32) # No change to the current pose and gripper is open
+        self.pile_needs_rebuild = True # Sets up the pile on the first run
+        self.lifted = False
+        self.step_count = 0
 
-        def _get_state(self):
-            # State consists of: 
-                # 6 Joint angles --> Normalized by q/ctrlrange to [-1,1]
-                # 6 Joint velocities --> Normalized by v/2.09 rad/s for base & shoulder, 3.14 for the rest
-                # 1 Gripper width --> Normalized by mapping [0.055, 0.105] to [-1, 1]
-                # 1 Grasp flag --> No need to normalize, it's 1 or 0
-                # 3 XYZ of gripper's pinch site --> Normalized by the arm's reach (~1.3m)
-                # 6 2 vectors of the gripper's Rot Matrix --> Already normalized
-                # 3 Position error gripper vs brick (R_gripper^T @ (p_gripper - p_brick)) --> Normalized by the initial computed pre-grasp offset
-                # 6 Rotation error gripper vs brick ((R_gripper^T @ R_grasp)[:, [0, 2]] )--> Already normalized
-                # 7 Previous action vector --> Already normalized
-                # State values will all be normalized before being handed in as obs 
+    def _get_state(self):
 
-            # Joint angles and velocities are readily available
-            joint_angles = [self.data.qpos(self.joint_angle_slices)] / self.ctrl_range[:6, 1]
-            joint_velocities = [self.data.qpos(self.joint_velocity_slices)] / [2.09, 2.09, 3.14, 3.14, 3.14, 3.14]
+        # Joint angles and velocities are readily available
+        joint_angles = self.data.qpos[self.joint_angle_slices] / self.ctrl_range[:6, 1]
+        joint_velocities = self.data.qvel[self.joint_velocity_slices] / [2.09, 2.09, 3.14, 3.14, 3.14, 3.14]
 
-            # Gripper opening and force are also readily available
-            grip_width =  0.055 + 2 * self.data.actuator_length[self.gripper_id] / self.ctrl_range[-1, 1]
-            grip_force = self.data.actuator_force[self.gripper_id] / 200
-            grip_velocity = data.actuator_velocity[self.gripper_id] 
+        # Gripper opening and force are also readily available
+        grip_width =  0.055 + 2 * self.data.actuator_length[self.gripper_id] 
+        grip_force = self.data.actuator_force[self.gripper_id] 
+        grip_velocity = self.data.actuator_velocity[self.gripper_id] 
 
-            grip_width_normed = -1 + 2 * (grip_width - self.ctrl_range[-1, 0]) / (self.ctrl_range[-1, 1] - self.ctrl_range[-1, 1]) # Linear mapping
+        grip_width_normed = -1 + 2 * (grip_width - self.ctrl_range[-1, 0]) / (self.ctrl_range[-1, 1] - self.ctrl_range[-1, 0]) # Linear mapping
 
-            # Grasping can be flagged if:
-            # - closing is commanded, fingers are stopped, width is betwee fully open and cloosed [0.060, 0.100], and the abs(force) is above a threshold
-            self.grasped = 1 if grip_width > self.action[6] and abs(grip_velocity) < 1e-3 and grip_width < 0.100 and grip_width > 0.060 and abs(grip_force) > 150.0 else 0
-            
-            # XYZ and Rot matrix of the gripper's pinch site. Readily available by forward kinematics of the joint angles
-            p_gripper = data.site_xpos[pinch_id] / 1.3
-            R_gripper = data.site_xmat[pinch_id].reshape(3, 3) 
-            rot_gripper = R_gripper[:, [0, 2]]
+        # Grasping can be flagged if:
+        # - closing is commanded, fingers are stopped, width is betwee fully open and cloosed [0.060, 0.100], and the abs(force) is above a threshold
+        self.grasped = 1 if  self.action[6] < 0 and abs(grip_velocity) < 1e-3 and grip_width < 0.100 and grip_width > 0.060 and abs(grip_force) > 150.0 else 0
+        
+        # XYZ and Rot matrix of the gripper's pinch site. Readily available by forward kinematics of the joint angles
+        self.p_gripper = self.data.site_xpos[self.pinch_id]
+        p_gripper_normed = self.p_gripper / 1.3 # The arms approximate reach ~1.3m
+        R_gripper = self.data.site_xmat[self.pinch_id].reshape(3, 3) 
+        rot_gripper = R_gripper[:, [0, 2]].T.flatten()
 
-            # Position and Rotation error of gripper vs brick. Known gripper pose vs estimated brick pose
-            p_brick = self.estimated_brick_pose[:3]
-            pos_error = R_gripper.T @ (p_gripper - p_brick) / self.pregrasp_distance
-            rot_error = (R_gripper.T @ R_grasp)[:, [0, 2]] 
+        # Position and Rotation error of gripper vs brick. Known gripper pose vs estimated brick pose
+        pos_error = R_gripper.T @ (self.p_gripper - self.p_brick_est) / self.pregrasp_distance
+        rot_error = (R_gripper.T @ self.R_brick_grasp)[:, [0, 2]].T.flatten()
 
-            return np.concatenate(joint_angles, joint_velocities, grip_width_normed, self.grasped, p_gripper, rot_gripper, self.pos_error, rot_error, self.action)
+        return np.clip(np.concatenate((joint_angles, 
+                                joint_velocities, 
+                                [grip_width_normed], 
+                                [self.grasped], 
+                                p_gripper_normed, 
+                                rot_gripper, 
+                                pos_error, 
+                                rot_error, 
+                                self.action)), -CONFIG.obs_clip, CONFIG.obs_clip)
 
-            pass
+        pass
 
-        def _scale_action(self, action):
-            # action is normalized, so have to map it back to original coordinates
-            # This is linear mapping, from a scale of [-1,1] to the ctrlrange scale (Not the same for all actuators)
-            for i, a in enumerate(action):
-                low = self.ctrl_range[i][0]
-                high = self.ctrl_range[i][1]
-                mapped.append(low + (a-(-1))/(1-(-1)) * (high-low))
+    def _scale_action(self, action):
+        # Adding a delta to the current joint angle target to get a new target
+        
+        target = self.data.ctrl[:6] + action[:6] * CONFIG.dq_max
+        target = np.clip(target, self.ctrl_range[:6, 0], self.ctrl_range[:6, 1])
 
-                # For the case of the gripper, it is a binary action. Either 0.055 (close) or 0.105 (open)
-                # Gripper modulation is not needed b/c brick's aren't delicate
-                if i == len(action):
-                    mapped[-1] = 0.055 if action[-1] <= 0 else 0.105
+        # For the case of the gripper, it is a binary action. Either 0.055 (close) or 0.105 (open)
+        # Gripper modulation is not needed b/c brick's aren't delicate
+        gripper = 0.055 if action[6] < 0 else 0.105
 
-            return mapped
+        return np.append(target, gripper)
 
-        def _choose__brick_from_pile(self):
-            # All bricks inside the workspace, best candidates first.
-            # Ranking: (1) flat and visible, (2) visible but tilted/on its side (needs a topple first),
-            # (3) not visible from the overview camera (buried). Within each tier: highest first, then most visible pixels.
-            pixels = overview_pixels(self.model, self.data, self.overview_cam)
-            cx, cy = CONFIG.pile_center
+    def _choose_brick_from_pile(self):
+        # All bricks inside the workspace, best candidates first.
+        # Ranking: (1) flat and visible, (2) visible but tilted/on its side (needs a topple first),
+        # (3) not visible from the overview camera (buried). Within each tier: highest first, then most visible pixels.
+        pixels = overview_pixels(self.model, self.data, self.overview_cam)
+        cx, cy = CONFIG.pile_center
 
-            ranked = []
-            for b in range(len(pixels)):
-                body = self.data.body(f"brick_body_{b}")
-                x, y, z = body.xpos
-                if np.hypot(x - cx, y - cy) > CONFIG.workspace_radius:       # outside the workspace: never chosen
-                    continue                                                 # (parked bricks at x = -4 also fail this)
-                flat = abs(body.xmat[8]) >= np.cos(np.radians(60))
-                visible = pixels[b] > 0
-                tier = 0 if (flat and visible) else 1 if visible else 2
-                ranked.append((tier, -z, -pixels[b], b))
+        ranked = []
+        for b in range(len(pixels)):
+            body = self.data.body(f"brick_body_{b}")
+            x, y, z = body.xpos
+            if np.hypot(x - cx, y - cy) > CONFIG.workspace_radius:       # outside the workspace: never chosen
+                continue                                                 # (parked bricks at x = -4 also fail this)
+            flat = abs(body.xmat[8]) >= np.cos(np.radians(60))
+            visible = pixels[b] > 0
+            tier = 0 if (flat and visible) else 1 if visible else 2
+            ranked.append((tier, -z, -pixels[b], b))
 
-            ranked.sort()
-            return [b for *_, b in ranked]
+        ranked.sort()
+        return [(b, tier) for tier, *_, b in ranked]
 
-        def _brick_handling(self, stage):
-            # Handles stage setting with the bricks in the scene
+    def _brick_handling(self, stage):
+        # Handles stage setting with the bricks in the scene
 
-            if stage == 'fixed' or 1:
-                # A random brick is placed in the pile center at a fixed position and orientation
-                self.chosen_brick_id = self.np_random.choice(self.bricks['index'])
-                brick_joint = self.data.joint(f"brick_joint_{self.chosen_brick_id}")
-                xyz = [*CONFIG.pile_center, 0.03] # Pile center, and z being approximately half the thickness of a brick
-                brick_joint.qpos[:] = [*xyz, 1, 0, 0, 0] # x y z qw qx qy qz
-                brick_joint.qvel[:] = 0 #vx vy vz wx wy wz
+        if stage == 'fixed':
+            # A random brick is placed in the pile center at a fixed position and orientation
+            self.chosen_brick_id = self.np_random.integers(len(self.bricks))
+            brick_joint = self.data.joint(f"brick_joint_{self.chosen_brick_id}")
+            xyz = [*CONFIG.pile_center, 0.03] # Pile center, and z being approximately half the thickness of a brick
+            brick_joint.qpos[:] = [*xyz, 1, 0, 0, 0] # x y z qw qx qy qz
+            brick_joint.qvel[:] = 0 #vx vy vz wx wy wz
 
-            if stage == 'planar' or 2:
-                # A random brick is placed at a random planar position and orientation
-                self.chosen_brick_id = self.np_random.choice(self.bricks['index'])
-                brick_joint = self.data.joint(f"brick_joint_{self.chosen_brick_id}")
-                yaw = self.np_random.uniform(-np.pi, np.pi)     # Random yaw for the brick
-                x = CONFIG.pile_center[0] + self.np_random(uniform(-0.3, 0.3)) # Offset from the pile center
-                y = CONFIG.pile_center[1] + self.np_random(uniform(-0.3, 0.3))
-                z = 0.03 # Approximately half the thickness of a brick
-                brick_joint.qpos[:] = [x, y, z, np.cos(yaw/2), 0, 0, np.sin(yaw/2)] # x y z qw qx qy qz
-                brick_joint.qvel[:] = 0 #vx vy vz wx wy wz
+            for _ in range(int(0.3 / self.model.opt.timestep)): 
+                # Steps the simulation for some steps to allow brick to settle
+                mujoco.mj_step(self.model, self.data) 
 
-            if stage == 'small_pile' or 3:
-                # A small pile of random bricks (3-6) is created
-                # The chosen brick is done in reset() since there are many bricks and logic from _choose__brick_from_pile() needs to happen
-                n_bricks = self.np_random.int(3, 7)
-                build_pile(self.model, self.data, n_bricks=n_bricks)
-               
+        if stage == 'planar':
+            # A random brick is placed at a random planar position and orientation
+            self.chosen_brick_id = self.np_random.integers(len(self.bricks))
+            brick_joint = self.data.joint(f"brick_joint_{self.chosen_brick_id}")
+            yaw = self.np_random.uniform(-np.pi, np.pi)     # Random yaw for the brick
+            # Finds a random XY position inside the 0.25m radius workspace
+            radius = 1.0
+            while radius > 0.2:
+                x_off = self.np_random.uniform(-0.2, 0.2) # Offset from the pile center
+                y_off = self.np_random.uniform(-0.2, 0.2)
+                radius = np.hypot(x_off,y_off)
+            x = CONFIG.pile_center[0] + x_off
+            y = CONFIG.pile_center[1] + y_off
+            z = 0.03 # Approximately half the thickness of a brick
+            brick_joint.qpos[:] = [x, y, z, np.cos(yaw/2), 0, 0, np.sin(yaw/2)] # x y z qw qx qy qz
+            brick_joint.qvel[:] = 0 #vx vy vz wx wy wz
 
-            if stage == 'medium_pile' or 4:
-                # A small pile of random bricks (8-12) is created
-                # The chosen brick is done in reset() since there are many bricks and logic from _choose__brick_from_pile() needs to happen
-                n_bricks = self.np_random.integers(8, 13)
-                build_pile(self.model, self.data, n_bricks=n_bricks)
+            for _ in range(int(0.3 / self.model.opt.timestep)): 
+                # Steps the simulation for some steps to allow brick to settle
+                mujoco.mj_step(self.model, self.data) 
 
-            if stage == 'full_pile' or 5:
-                # A small pile of random bricks (15-25) is created 
-                # The chosen brick is done in reset() since there are many bricks and logic from _choose__brick_from_pile() needs to happen
-                n_bricks = self.np_random.integers(15, 26)
-                build_pile(self.model, self.data, n_bricks=n_bricks)
-               
+        if stage == 'small_pile':
+            # A small pile of random bricks (3-6) is created
+            # The chosen brick is done in reset() since there are many bricks and logic from _choose_brick_from_pile() needs to happen
+            n_bricks = self.np_random.integers(3, 7)
+            build_pile(self.model, self.data, n_bricks=n_bricks)
 
-            pass
+        if stage == 'medium_pile':
+            # A small pile of random bricks (8-12) is created
+            # The chosen brick is done in reset() since there are many bricks and logic from _choose_brick_from_pile() needs to happen
+            n_bricks = self.np_random.integers(8, 13)
+            build_pile(self.model, self.data, n_bricks=n_bricks)
 
-        def _get_reward(self):
-            pos_dist = np.linalg.norm(self.pos_err)
-            
-            # Phase 1: Reaching the brick and being close enough to be able to grip it. Maximum value is 1. Tanh is to give higher reward gradient near the target to encourage precision
-            dist_reward = (1 - np.tanh(10 * pos_dist))
+        if stage == 'full_pile':
+            # A small pile of random bricks (15-25) is created 
+            # The chosen brick is done in reset() since there are many bricks and logic from _choose_brick_from_pile() needs to happen
+            n_bricks = self.np_random.integers(15, 26)
+            build_pile(self.model, self.data, n_bricks=n_bricks)
+        pass
 
-            # Phase 2: Closing the gripper on the brick, only possible if the pos_error is below a grasping threshold
-            if self.pos_dist < 0.02 and self.grasped:
-                grasp_reward = 1.0
+
+    def _get_reward(self):
+
+        real_brick_pos = self.data.body(f'brick_body_{self.chosen_brick_id}').xpos
+        pos_dist = np.linalg.norm(self.p_gripper - real_brick_pos)
+        
+        # Phase 1: Reaching the brick and being close enough to be able to grip it. Maximum value is 1. Tanh is to give higher reward gradient near the target to encourage precision
+        dist_reward = (1 - np.tanh(10 * pos_dist))
+
+        # Phase 2: Closing the gripper on the brick, only possible if the pos_error is below a grasping threshold
+        if pos_dist < 0.02 and self.grasped:
+            grasp_reward = 1.0
+        else:
+            grasp_reward = 0.0
+        
+        # Phase 3: Bringing the grasped brick up by 5 cm means the brick is grasped. The episode will continue going until truncated
+        delta_z = self.data.joint(f'brick_joint_{self.chosen_brick_id}').qpos[2] - self.init_brick_pose[2]
+        lift_reward = self.grasped * np.clip(delta_z / 0.05, 0, 1)
+
+        self.lifted = self.grasped and delta_z >= 0.05     # Basically the success flag
+
+        # Penalty for high action rate (encourage smoothness and discourage bang-bang behavior)
+        action_rate = np.sum((self.action[:6] - self.previous_action[:6]) ** 2) * CONFIG.action_rate_weight
+
+        components = {'dist_reward': dist_reward,
+                        'grasp_reward':grasp_reward,
+                        'lift_reward': lift_reward,
+                        'action_rate': action_rate}
+
+        reward = dist_reward + grasp_reward + lift_reward - action_rate
+
+        return reward, components
+    
+    def _get_obs(self):
+        mujoco.mj_forward(self.model, self.data)
+        self.renderer.update_scene(self.data, camera='wrist_cam')
+        rgb_image = self.renderer.render()
+
+        return {'image': rgb_image, 'state': self._get_state().astype(np.float32)}
+
+    def step(self, action):
+
+        terminated = False
+        truncated = False
+        out_of_bounds = False
+        diverged = False
+
+        info = {
+        'reward components': None,
+        'grasped': False,
+        'diverged': False,
+        'truncated': False,
+        'damaged': False,
+        }
+        
+        # Stores action, computes the new joint angles and gripper state, and applies it to the system
+        self.action = action
+        self.data.ctrl[:7] = self._scale_action(action)
+
+        for _ in range(self.n_substeps): 
+            # Steps the simulation for a number of substeps before applying any control logic
+            mujoco.mj_step(self.model, self.data) 
+
+        # Checking if brick is out of bounds or if anything is diverging
+        cx, cy = CONFIG.pile_center
+        x, y, z = self.data.body(f"brick_body_{self.chosen_brick_id}").xpos
+        if np.hypot(x - cx, y - cy) > CONFIG.workspace_radius:       # brick is outside the workspace 
+            out_of_bounds = True
+        if not (np.isfinite(self.data.qpos).all() and np.isfinite(self.data.qacc).all()):
+            diverged = True
+            reward = 0
+            self.pile_needs_rebuild = diverged
+            info['diverged'] = diverged
+
+            return self.obs, reward, diverged, truncated, info
+
+        self.step_count += 1
+        
+        self.obs = self._get_obs() # Normalized state and the wrist rgb image
+        reward, components = self._get_reward() # Total reward and its components
+        truncated = self.step_count >= CONFIG.max_steps
+        terminated = diverged or out_of_bounds
+        self.pile_needs_rebuild = diverged
+
+        info['reward components'] = components
+        info['grasped'] = self.grasped
+        info['diverged'] = diverged
+        info['truncated'] = truncated
+        info['damaged'] = self.bricks[self.chosen_brick_id]['damaged']
+
+        self.previous_action = action.copy()
+
+        return self.obs, reward, terminated, truncated, info
+        
+    def _fresh_scene(self):
+        mujoco.mj_resetData(self.model, self.data)
+        self.data.qpos[self.joint_angle_slices] = CONFIG.home_config[:6]   # arm home BEFORE building
+        self.data.ctrl[:7] = CONFIG.home_config
+        self._brick_handling(self.stage.name)
+
+    def reset(self, seed=None, options=None):
+        super().reset(seed=seed)
+
+        if self.stage.name not in ('small_pile', 'medium_pile', 'full_pile'):
+            self._fresh_scene()                    # single-brick stages: always fresh, brick chosen inside
+        else:
+            if self.pile_needs_rebuild:            # True in __init__; step() sets it when diverged
+                self._fresh_scene()
+                self.pile_needs_rebuild = False
             else:
-                grasp_reward = 0.0
+                # Removing last episode's brick if it was lifted (in deployment it's carried off to be classified)
+                if self.lifted:
+                    brick_joint = self.model.joint(f"brick_joint_{self.chosen_brick_id}")
+                    qadr, vadr = brick_joint.qposadr[0], brick_joint.dofadr[0]
+                    self.data.qpos[qadr:qadr + 7] = self.model.qpos0[qadr:qadr + 7]   # its original parking spot (x = -4)
+                    self.data.qvel[vadr:vadr + 6] = 0
+
+                # Arm home with the gripper open, so it's out of the way while the pile settles
+                self.data.qpos[self.joint_angle_slices] = CONFIG.home_config[:6]
+                self.data.qvel[self.joint_velocity_slices] = 0
+                self.data.ctrl[:7] = CONFIG.home_config
+
+                # Letting bricks that were resting on the removed one (or knocked by the last attempt) come to rest
+                for _ in range(int(0.5 / self.model.opt.timestep)):
+                    mujoco.mj_step(self.model, self.data)
             
-            # Phase 3: Bringing the grasped brick up by 5 cm means the brick is grasped. The episode will continue going until truncated
-            delta_z = self.data.joint(f'brick_joint_{self.chosen_brick_id}')[2] - self.init_brick_pose[2]
-            lift_reward = self.grasped * np.clip(delta_z / 0.5, 0, 1)
+            # Chooses a brick from the pile
+            ranked = self._choose_brick_from_pile()
+            while not ranked or ranked[0][1] != 0:   # no tier-0 left menas create new pile, and choose again
+                self._fresh_scene()
+                ranked = self._choose_brick_from_pile()
+            self.chosen_brick_id = ranked[0][0]
+            self.pile_needs_rebuild = False
 
-            # TODO Finish this
+        self.init_brick_pose = self.data.joint(f"brick_joint_{self.chosen_brick_id}").qpos.copy()  
 
-            pass
+        # Estimated brick pose (initial brick pose + some noise)
+        self.p_brick_est = self.init_brick_pose[:3] + self.np_random.normal(0, self.stage.pos_noise, 3)
 
-        def step(self, action):
+        delta = self.np_random.normal(0, self.stage.rot_noise, 3)     # small rotation vector, radians
+        angle = np.linalg.norm(delta)
+        q_true = self.init_brick_pose[3:]
+        q_noise = np.array([1.0, 0, 0, 0])
+        if angle > 0:
+            mujoco.mju_axisAngle2Quat(q_noise, delta / angle, angle)
+        q_est = np.zeros(4)
+        mujoco.mju_mulQuat(q_est, q_noise, q_true)
 
-            terminated = False
-            truncated = False
+        R_est = np.zeros(9); mujoco.mju_quat2Mat(R_est, q_est)
+        R_brick = R_est.reshape(3, 3)
+        normal = R_brick[:, 2] if R_brick[2, 2] >= 0 else -R_brick[:, 2] # Checking if the orientation of the brick's frame is facing up or down in the world frame
+        approach, jaw = -normal, R_brick[:, 1]
+        self.R_brick_grasp = np.column_stack([jaw, np.cross(approach, jaw), approach])
 
-            info = {
-            'reward components': None,
-            'current vels': None,
-            'grasped': False,
-            'diverged': False,
-            'grip_force': 0.0,
-            'target': self.desired_velocities,
-            'truncated': False,
-            'action rate': 0.0
-            }
+        # Teleports the arm to the pre-grasp pose
+        teleport_to_brick(self.model, self.data, self.p_brick_est, R_brick, distance=CONFIG.pregrasp_distance)
 
-            # Stores action, scales it to the original range, and applies it to the system
-            self.action = action
-            self.scaled_action = _scale_action(action)
-            self.data.ctrl[:] = self.scaled_action
+        # Resetting some values
+        self.step_count = 0
+        
+        # Setting the previous action
+        self.previous_action[:6] = 0
+        self.previous_action[6] = 1.0      # gripper open (a >= 0 means open gripper)
 
-            for _ in range(self.n_substeps): 
-                # Steps the simulation for a number of substeps before applying any control logic
-                mujoco.mj_step(self.model, self.data)
+        # Resetting the system's ctrl values
+        self.data.ctrl[:6] = self.data.qpos[self.joint_angle_slices] 
+        self.data.ctrl[6] = 0.105
+        
+        # returning the obs in the reset() method
+        self.action = self.previous_action.copy()   # needed for the self._get_obs() method
+        self.obs = self._get_obs()
 
-            self.state = self._get_state() # Normalized state
-
-            reward, components = self._get_reward()
-            
-
-        def reset(self):
-
-            _brick_handling
-            mj_resetData
-            _choose__brick_from_pile
-
-            # Initial pose of the chosen brick
-            self.init_brick_pose = self.data.joint(f"brick_joint_{self.chosen_brick_id}").qpos
-
-            # Estimated brick pose (initial brick pose + some noise)
-            p_true = self.init_brick_pose[:3]
-            q_true = self.init_brick_pose[3:]
-
-            p_est = p_true + self.np_random.normal(0, self.stage.pose_noise_pos, 3)
-
-            delta = self.np_random.normal(0, self.stage.pose_noise_rot, 3)     # small rotation vector, radians
-            angle = np.linalg.norm(delta)
-            q_noise = np.array([1.0, 0, 0, 0])
-            if angle > 0:
-                mujoco.mju_axisAngle2Quat(q_noise, delta / angle, angle)
-            q_est = np.zeros(4)
-            mujoco.mju_mulQuat(q_est, q_noise, q_true)
-
-            self.estimated_brick_pose = np.concatenate([p_est, q_est])
-
-            # TODO Verify that the noise added here is enough
-            # TODO Set up the Stages object
-            # TODO Set up the reset()
-            
-
-
-            # Putting robot arm facing the brick
+        return self.obs, {}
 
 

@@ -6,8 +6,22 @@ import json
 
 from pathlib import Path
 
+from config import CONFIG
+
 PROJECT_DIR = Path(__file__).resolve().parents[1]   # sim/ -> repo root
 BRICK_DIR = Path(__file__).resolve().parents[1] / "assets" / "bricks"
+
+class Every:
+    """True once per period of simulated time. This is to have control over the cycles of every separate component in the simulator"""
+    def __init__(self, hz):
+        self.period = 1.0 / hz
+        self.next = 0.0
+
+    def __call__(self, t):
+        if t >= self.next:
+            self.next += self.period
+            return True
+        return False
 
 def add_bricks(spec, perfect_bricks=False, n_bricks=50, p_damaged=0.5):
     """Creates bricks in the scene and places them away from the center, so the model
@@ -106,7 +120,7 @@ def drop_brick(data, i, brick_dim=[0.190, 0.090, 0.057], pile_center=CONFIG.pile
     brick_joint.qpos[:] = [*xy, top + max(brick_dim), *random_tilt()] # x y z qw qx qy qz
     brick_joint.qvel[:] = 0 #vx vy vz wx wy wz
 
-def build_pile(model, data, n_bricks=N_BRICKS):
+def build_pile(model, data, n_bricks=50):
     # Drops bricks in pile
     drop_brick_tick = Every(5)
     for i in range(n_bricks):

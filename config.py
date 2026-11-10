@@ -16,10 +16,12 @@ class Config:
 
     obs_clip : ClassVar[float] = 5.0            # Maximum allowed obs (clipped at +- 5.0)
     control_hz: ClassVar[int] = 20              # 20 Hz how often the policy is run
+    max_steps: ClassVar[int] = 200
     pregrasp_distance: ClassVar[float] = 0.18   # Distance at which the grasping policy starts 
     pile_center: ClassVar[list] = [0.6, 0.0]
     workspace_radius: ClassVar[float] = 0.25    # Allowable workspace radius from the pile center
-
+    dq_max: ClassVar[float] = 0.025             # rad per control step (0.5 rad/s at 20 Hz). The policy will output changes to the current joint angles
+    action_rate_weight: ClassVar[float] = 0.005 # weight to multiply the action rate penalty (encourage smoothness)
 
 
 
