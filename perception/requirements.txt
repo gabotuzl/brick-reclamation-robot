@@ -1,0 +1,7 @@
+# perception package (tasks 2.2 + 2.3)
+numpy
+scipy
+torch>=2.0          # 2.2 model only; estimate_poses() works without it
+torchvision>=0.15   # Mask R-CNN (maskrcnn_resnet50_fpn)
+joblib              # optional: estimate_poses(..., n_jobs=-1) for parallel pose fitting
+pillow              # example.py reads the sample photo
