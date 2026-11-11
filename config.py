@@ -22,7 +22,7 @@ class Config:
     workspace_radius: ClassVar[float] = 0.25    # Allowable workspace radius from the pile center
     dq_max: ClassVar[float] = 0.025             # rad per control step (0.5 rad/s at 20 Hz). The policy will output changes to the current joint angles
     action_rate_weight: ClassVar[float] = 0.005 # weight to multiply the action rate penalty (encourage smoothness)
-
+    brick_lift: ClassVar[float] = 0.5           # Distance to lift the brick up to get success flag
 
 
     # Home arm position (elbow up, wrist down) including open 2FG14 gripper (0.105 the max opening)
@@ -31,9 +31,6 @@ class Config:
     # List of the arm joint of UR10e
     arm_joints: ClassVar[list] = ["shoulder_pan_joint", "shoulder_lift_joint", "elbow_joint",
               "wrist_1_joint", "wrist_2_joint", "wrist_3_joint"]
-
-    model_tolerance = 1e-12
-    model_iterations = 200
 
  
 

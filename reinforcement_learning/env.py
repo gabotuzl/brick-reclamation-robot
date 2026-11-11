@@ -240,11 +240,11 @@ class BrickGraspEnv(gym.Env):
         else:
             grasp_reward = 0.0
         
-        # Phase 3: Bringing the grasped brick up by 5 cm means the brick is grasped. The episode will continue going until truncated
+        # Phase 3: Bringing the grasped brick up by CONFIG.brick_lift means the brick is grasped. The episode will continue going until truncated
         delta_z = self.data.joint(f'brick_joint_{self.chosen_brick_id}').qpos[2] - self.init_brick_pose[2]
-        lift_reward = self.grasped * np.clip(delta_z / 0.05, 0, 1)
+        lift_reward = self.grasped * np.clip(delta_z / CONFIG.brick_lift, 0, 1)
 
-        self.lifted = self.grasped and delta_z >= 0.05     # Basically the success flag
+        self.lifted = self.grasped and delta_z >= CONFIG.brick_lift     # Basically the success flag
 
         # Penalty for high action rate (encourage smoothness and discourage bang-bang behavior)
         action_rate = np.sum((self.action[:6] - self.previous_action[:6]) ** 2) * CONFIG.action_rate_weight

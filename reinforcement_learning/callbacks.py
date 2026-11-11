@@ -51,7 +51,7 @@ class InfoTensorboardCallback(BaseCallback):
 
 class ProgressCallback(BaseCallback):
 
-    def __init__(self, total_timesteps, print_freq=10_000):
+    def __init__(self, total_timesteps, print_freq=1_000):
         super().__init__()
         self.total = total_timesteps
         self.print_freq = print_freq
@@ -60,6 +60,7 @@ class ProgressCallback(BaseCallback):
     def _on_training_start(self):
         self.start_time = time.time()
         self.start_steps = self.num_timesteps   # non-zero when continuing a loaded model
+        self.next_print = self.start_steps + self.print_freq
 
     def _on_step(self):
         if self.num_timesteps < self.next_print:
