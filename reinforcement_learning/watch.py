@@ -59,7 +59,7 @@ def main():
             if not viewer.is_running():
                 break
 
-            end = "diverged" if info["diverged"] else "out of bounds" if terminated else "time limit"
+            end = "diverged" if info["diverged"] else "success" if info['success'] else "out of bounds" if terminated else "time limit"
             print(f"Episode {episode + 1:2d}: reward {total:6.1f} | grasped {'yes' if ever_grasped else 'no ':3s} | "
                   f"{'damaged' if info['damaged'] else 'good':7s} brick | ended by {end}", flush=True)
             results.append((total, ever_grasped))

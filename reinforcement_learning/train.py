@@ -70,6 +70,16 @@ def main():
             verbose=0,                    # ProgressCallback prints instead
         )
 
+    # Curbs the std noise in training, stops mean action from drifting much (This is when a policy is being loaded for a next stage)
+    if args.load:
+        extra = {} if args.resume else {"target_kl": 0.02}
+        model = PPO.load(args.load, env=env, tensorboard_log=str(RUNS), **extra)
+        if not args.resume: 
+            model.policy.log_std.data.fill_(-0.5)
+
+
+
+
     # Every ~25k steps run 10 deterministic episodes; saves best_model.zip when the mean reward improves
     eval_callback = EvalCallback(eval_env, n_eval_episodes=10, eval_freq=max(25_000 // args.n_envs, 1),
                                  best_model_save_path=str(run_dir), log_path=str(run_dir / "eval"), verbose=0)

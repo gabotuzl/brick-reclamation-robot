@@ -36,6 +36,7 @@ class InfoTensorboardCallback(BaseCallback):
                 self.episode_values["episode/grasp_rate"].append(float(self.ep_grasped[i]))
                 self.episode_values[f"episode/grasp_rate_{kind}"].append(float(self.ep_grasped[i]))
                 self.episode_values["episode/diverged_rate"].append(float(info.get("diverged", False)))
+                self.episode_values["episode/success"].append(float(info.get("lifted", False))) 
                 self.ep_grasped[i] = False
         return True
 
