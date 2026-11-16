@@ -55,33 +55,34 @@ def main():
 
     if args.resume:
         args.load = str(run_dir / "final_model.zip")
-    if args.load:
-        model = PPO.load(args.load, env=env, tensorboard_log=str(RUNS))
-    else:
+    if not args.load:
         model = PPO(
             "MultiInputPolicy", env,      # CNN on the wrist image + MLP on the state vector
             n_steps=512,                  # per env per rollout -> 512 * n_envs transitions per update
             batch_size=256,
             n_epochs=10,
-            learning_rate=3e-4,
+            learning_rate=1e-4,
+            target_kl=0.02,
             gamma=0.99,
             seed=args.seed,
             tensorboard_log=str(RUNS),
             verbose=0,                    # ProgressCallback prints instead
+            policy_kwargs=dict(log_std_init=-1.0)
         )
 
     # Curbs the std noise in training, stops mean action from drifting much (This is when a policy is being loaded for a next stage)
     if args.load:
-        extra = {} if args.resume else {"target_kl": 0.02}
+        extra = {} if args.resume else {"target_kl": 0.02, "learning_rate": 1e-4}
         model = PPO.load(args.load, env=env, tensorboard_log=str(RUNS), **extra)
         if not args.resume: 
-            model.policy.log_std.data.fill_(-0.5)
+            model.policy.log_std.data.fill_(-1.0)
 
 
 
 
-    # Every ~25k steps run 10 deterministic episodes; saves best_model.zip when the mean reward improves
-    eval_callback = EvalCallback(eval_env, n_eval_episodes=10, eval_freq=max(25_000 // args.n_envs, 1),
+    # Every ~25k steps run 30 stochastic episodes (the deterministic mean action doesn't grasp yet while std is high);
+    # saves best_model.zip when the mean reward improves
+    eval_callback = EvalCallback(eval_env, n_eval_episodes=30, eval_freq=max(25_000 // args.n_envs, 1), deterministic=False,
                                  best_model_save_path=str(run_dir), log_path=str(run_dir / "eval"), verbose=0)
     callbacks = [
         InfoTensorboardCallback(),
