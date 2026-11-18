@@ -1,0 +1,6 @@
+# classification package (tasks 2.4 + 2.5)
+numpy
+torch>=2.0
+torchvision>=0.15
+mujoco      # generate_data.py only
+pillow      # generate_data.py only
