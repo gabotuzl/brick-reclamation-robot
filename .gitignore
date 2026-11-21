@@ -221,3 +221,5 @@ __marimo__/
 
 # results
 data/
+test_output/
+runs/

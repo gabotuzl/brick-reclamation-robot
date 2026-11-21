@@ -6,9 +6,11 @@ from PIL import Image
 from sim.objects import add_bricks, add_camera, add_gripper, drop_brick
 from sim.camera import brick_labels_wrist_classifier
 from sim.robot_movement import solve_ik, ready_pose_facing, ARM_JOINTS
+from config import CONFIG
 
-SCENE = "assets/universal_robots_ur10e/scene.xml"
-GRIPPER = "assets/onrobot_2fg14/2fg14.xml"
+
+SCENE = CONFIG.scene_path
+GRIPPER = CONFIG.gripper_path
 OUT = "data/classification/overview"
 
 N_EPISODES = 10             # Each episode loads a new random set of library bricks

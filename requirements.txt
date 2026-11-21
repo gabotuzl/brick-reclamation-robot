@@ -1,3 +1,6 @@
 mujoco
 numpy
 pillow
+gymnasium
+stable-baselines3
+tensorboard
