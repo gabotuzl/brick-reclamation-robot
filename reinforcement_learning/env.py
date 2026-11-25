@@ -11,17 +11,18 @@ from data_collection.wrist_classification import overview_pixels
 from sim.robot_movement import teleport_to_brick, enable_gravity_compensation
 
 @dataclass(frozen=True)
-class Stage:        
-    name: str = 'fixed'        # "fixed" | "planar" | "small_pile" | "medium_pile" | "full_pile"
-    pos_noise: float = 0.0     # meters, noise added to the brick position to simulate estimation error
-    rot_noise: float = 0.0     # radians, same for orientation ^
+class Stage:
+    name: str = 'fixed'
+    pos_noise: float | tuple = 0.0   # m; scalar = same on every axis, or (length, width, thickness) in the brick frame
+    rot_noise: float = 0.0           # rad, per axis
+    pos_outlier: float = 0.0         # chance of a gross 10-25 mm error along the brick length (estimator's bad-outline case)
+
+
 
 CURRICULUM = [
     Stage(name='fixed', pos_noise=0.0, rot_noise=0.0),
-    Stage(name='planar', pos_noise=0.005, rot_noise=0.05),
-    Stage(name='small_pile', pos_noise=0.0, rot_noise=0.0),
-    Stage(name='medium_pile', pos_noise=0.0, rot_noise=0.0),
-    Stage(name='full_pile', pos_noise=0.0, rot_noise=0.0),
+    Stage(name='planar', pos_noise=0.005, rot_noise=0.005),
+    Stage(name='pile', pos_noise=(0.0025, 0.001, 0.0015), rot_noise=0.005, pos_outlier=0.03),
 ]
 
 
@@ -87,6 +88,10 @@ class BrickGraspEnv(gym.Env):
         # Setting the arm in a position that is out of the way, and elbow up with wrist down, and gripper open
         self.data.ctrl[:7] = CONFIG.home_config
 
+        # Used to tell whether the chosen brick is clear to grasp
+        base_root = self.model.body_rootid[self.model.body("base").id]
+        self.robot_body_ids = {b for b in range(self.model.nbody) if self.model.body_rootid[b] == base_root}
+
         # Setting up values to be used later
         self.ctrl_range = self.model.actuator_ctrlrange # The ranges given to every actuator
         self.n_substeps = round((1 / CONFIG.control_hz) / self.model.opt.timestep)
@@ -104,7 +109,11 @@ class BrickGraspEnv(gym.Env):
         self.pile_needs_rebuild = True # Sets up the pile on the first run
         self.lifted = False
         self.step_count = 0
-        self.planar_episodes = 0    # Drives the planar stage's spread ramp in _brick_handling()
+        self.ramp_episodes = 0    # Drives the planar stage's spread ramp in _brick_handling()
+        self.failed_attempts = 0  # failed episodes in a row on the current pile; 3 triggers a rebuild in reset()
+
+
+
 
     def _get_state(self):
 
@@ -149,12 +158,38 @@ class BrickGraspEnv(gym.Env):
 
         pass
 
+    def _grasp_clear(self, b):
+        # Open gripper teleported to the ground truth grasp pose on brick b: reachable, and no overlap > 2 mm with anything but b. Arm restored after.
+        # Basically tests graspability before committing, attempting to check for collisions etc
+        body = self.data.body(f"brick_body_{b}")
+        R = body.xmat.reshape(3, 3).copy()
+        goal = body.xpos + 0.01 * (R[:, 2] if R[2, 2] >= 0 else -R[:, 2])
+        q, ctrl = self.data.qpos[self.joint_angle_slices].copy(), self.data.ctrl[:6].copy()
+        teleport_to_brick(self.model, self.data, body.xpos.copy(), R, distance=0.01)
+        clear = np.linalg.norm(self.data.site_xpos[self.pinch_id] - goal) < 0.005
+        for c in self.data.contact[:self.data.ncon]:
+            b1, b2 = self.model.geom_bodyid[c.geom1], self.model.geom_bodyid[c.geom2]
+            r1, r2 = b1 in self.robot_body_ids, b2 in self.robot_body_ids
+            if r1 != r2 and (b2 if r1 else b1) != body.id and c.dist < -0.002:
+                clear = False
+        self.data.qpos[self.joint_angle_slices], self.data.ctrl[:6] = q, ctrl
+        mujoco.mj_forward(self.model, self.data)
+        return clear
+
     def _scale_action(self, action):
-        # Adding a delta to the current joint angle target to get a new target
-        
+        # Action = small motion of the pinch point in the gripper's own frame (x = jaw axis, z = approach):
+        # a[:3] translation, a[3:6] rotation. The same action means the same gripper motion at any arm pose / brick tilt.
+        # Pure joint angles action by the policy was tried before, and it can't learn too cleanly
+        R = self.data.site_xmat[self.pinch_id].reshape(3, 3)
+        twist = np.concatenate([R @ action[:3] * CONFIG.dx_max, R @ action[3:6] * CONFIG.drot_max])   # world frame
+        jacp, jacr = np.zeros((3, self.model.nv)), np.zeros((3, self.model.nv))
+        mujoco.mj_jacSite(self.model, self.data, jacp, jacr, self.pinch_id)
+        J = np.vstack([jacp, jacr])[:, self.joint_velocity_slices]
+        dq = J.T @ np.linalg.solve(J @ J.T + 1e-4 * np.eye(6), twist)   # damped least squares: bounded near singularities
+        dq *= min(1.0, CONFIG.dq_max / (np.abs(dq).max() + 1e-9))       # capping the fastest joint, keeping the direction
+
         q = self.data.qpos[self.joint_angle_slices]
-        target = self.data.ctrl[:6] + action[:6] * CONFIG.dq_max
-        target = np.clip(target, q - 1 * CONFIG.dq_max, q + 1 * CONFIG.dq_max) # making sure no windup happens
+        target = np.clip(self.data.ctrl[:6] + dq, q - CONFIG.dq_max, q + CONFIG.dq_max)   # no windup
         target = np.clip(target, self.ctrl_range[:6, 0], self.ctrl_range[:6, 1])
 
         # For the case of the gripper, it is a binary action. Either 0.055 (close) or 0.105 (open)
@@ -162,7 +197,7 @@ class BrickGraspEnv(gym.Env):
         # Gripper modulation is not needed b/c brick's aren't delicate
         if action[6] < -0.5:
             self.grip_closed = True
-        elif action[6] > 0.5:
+        elif action[6] > 0.5 and not self.grasped: # Latches on once a grip is detected
             self.grip_closed = False
         gripper = 0.055 if self.grip_closed else 0.105
 
@@ -175,15 +210,18 @@ class BrickGraspEnv(gym.Env):
         pixels = overview_pixels(self.model, self.data, self.overview_cam)
         cx, cy = CONFIG.pile_center
 
+        grow = np.clip((self.ramp_episodes - 1500) / 4000, 0, 1)                 # same expression as the pile ramp
+        tilt_max = 15 + grow * (CONFIG.max_brick_tilt - 15)                       # 15 deg -> max_brick_tilt (45 deg rn)
+
         ranked = []
         for b in range(len(pixels)):
             body = self.data.body(f"brick_body_{b}")
             x, y, z = body.xpos
-            if np.hypot(x - cx, y - cy) > CONFIG.workspace_radius:       # outside the workspace: never chosen
+            if np.hypot(x - cx, y - cy) > CONFIG.workspace_radius-0.03: # targets keep a 3 cm margin from the out-of-bounds line      # outside the workspace: never chosen
                 continue                                                 # (parked bricks at x = -4 also fail this)
-            flat = abs(body.xmat[8]) >= np.cos(np.radians(60))
+            flat = abs(body.xmat[8]) >= np.cos(np.radians(tilt_max))
             visible = pixels[b] > 0
-            tier = 0 if (flat and visible) else 1 if visible else 2
+            tier = 0 if (flat and visible and self._grasp_clear(b)) else 1 if visible else 2
             ranked.append((tier, -z, -pixels[b], b))
 
         ranked.sort()
@@ -206,8 +244,7 @@ class BrickGraspEnv(gym.Env):
 
         if stage == 'planar':
             # Spread grows linearly with this env's planar episodes (200 episode fixed): from ±3 cm / ±15° (close to the fixed stage) to ±20 cm / ±180° over 1000 episodes
-            spread = np.clip((self.planar_episodes - 200) / 1000, 0, 1)
-            self.planar_episodes += 1
+            spread = np.clip((self.ramp_episodes - 200) / 1000, 0, 1)
             pile_offset = 0.03 + spread * (0.2 - 0.03)
             yaw_offset = np.radians(15) + spread * (np.pi - np.radians(15))
             # A random brick is placed at a random planar position and orientation
@@ -230,23 +267,13 @@ class BrickGraspEnv(gym.Env):
                 # Steps the simulation for some steps to allow brick to settle
                 mujoco.mj_step(self.model, self.data) 
 
-        if stage == 'small_pile':
-            # A small pile of random bricks (3-6) is created
-            # The chosen brick is done in reset() since there are many bricks and logic from _choose_brick_from_pile() needs to happen
-            n_bricks = self.np_random.integers(3, 7)
+        if stage == 'pile':
+            # Pile size grows with this env's pile episodes: 3 bricks at the start, up to 30 over ~3000 episodes
+            grow = np.clip((self.ramp_episodes - 1500) / 4000, 0, 1) # 1000 episodes of only smallest pile possible
+            n_max = int(round(3 + grow * (30 - 3)))
+            n_bricks = self.np_random.integers(max(2, n_max - 5), n_max + 1)   # some variety around the current size
             build_pile(self.model, self.data, n_bricks=n_bricks)
 
-        if stage == 'medium_pile':
-            # A small pile of random bricks (8-12) is created
-            # The chosen brick is done in reset() since there are many bricks and logic from _choose_brick_from_pile() needs to happen
-            n_bricks = self.np_random.integers(8, 13)
-            build_pile(self.model, self.data, n_bricks=n_bricks)
-
-        if stage == 'full_pile':
-            # A small pile of random bricks (15-25) is created 
-            # The chosen brick is done in reset() since there are many bricks and logic from _choose_brick_from_pile() needs to happen
-            n_bricks = self.np_random.integers(15, 26)
-            build_pile(self.model, self.data, n_bricks=n_bricks)
         pass
 
     def _pads_on_brick(self):
@@ -273,42 +300,66 @@ class BrickGraspEnv(gym.Env):
 
         self.real_grasped = self._pads_on_brick() and self.grip_closed
         delta_z = self.data.joint(f'brick_joint_{self.chosen_brick_id}').qpos[2] - self.init_brick_pose[2]
-        lift_progress = np.clip(delta_z / CONFIG.brick_lift, 0, 1) # To make sure that no lifting gets low reward
+        lift_progress = np.clip(delta_z / (CONFIG.brick_lift * 1.5), 0, 1) # To make sure that no lifting gets low reward
         self.lifted = self.real_grasped and delta_z >= CONFIG.brick_lift
 
         real_brick_pos = self.data.body(f'brick_body_{self.chosen_brick_id}').xpos
-        # Target 1 cm above the brick centre
-        pos_dist = np.linalg.norm(self.p_gripper - (real_brick_pos + [0, 0, 0.01]))
 
-        # Potential: reach (0..1) + grasp (+1) + lift (+2). Each pays out once on the way up and is taken back if lost
-        self.phi = (1 - np.tanh(4 * pos_dist)) + 1.0 * self.real_grasped + 2.0 * self.grip_closed * lift_progress
+        # Pose potential: pinch at the brick's grasp pose, descent only pays when aligned
+        R_b = self.data.body(f'brick_body_{self.chosen_brick_id}').xmat.reshape(3, 3)
+        normal = R_b[:, 2] if R_b[2, 2] >= 0 else -R_b[:, 2]
+        R_g = self.data.site_xmat[self.pinch_id].reshape(3, 3)
+        d = self.p_gripper - real_brick_pos
+        e_jaw, e_long, h = d @ R_b[:, 1], d @ R_b[:, 0], d @ normal
+        if self.real_grasped and self.grasp_h is None: self.grasp_h = h
+        e_yaw  = np.degrees(np.arccos(np.clip(abs(R_g[:, 0] @ R_b[:, 1]), 0, 1)))   # closing axis vs brick width
+        e_tilt = np.degrees(np.arccos(np.clip(-R_g[:, 2] @ normal, -1, 1)))         # approach axis vs into the face
+        aligned = (0.5 * np.exp(-(e_jaw / 0.004) ** 2) + 0.5 * np.exp(-(e_jaw / 0.015) ** 2)) \
+                * np.exp(-(e_long / 0.04) ** 2) * np.exp(-(e_yaw / 10) ** 2) * np.exp(-(e_tilt / 10) ** 2)
+        depth = np.clip((CONFIG.pregrasp_distance - h) / (CONFIG.pregrasp_distance - 0.010), 0, 1)
+        phi_pose = aligned * depth
+        self.phi = 2.0 * phi_pose + 1.0 * self.real_grasped + 2.0 * self.grip_closed * lift_progress
+
+        # Potential: reach (0..1) + grasp (+1) + lift (+2) + centering (+1). Each pays out once on the way up and is taken back if lost
         dist_reward = 5 * (CONFIG.ppo_gamma * self.phi - self.prev_phi)
+        reward = dist_reward                             
         self.prev_phi = self.phi
 
-        reward = dist_reward                             
         
         # Penalty for high action rate (encourage smoothness and discourage bang-bang behavior)
         action_rate = np.sum((self.action[:6] - self.previous_action[:6]) ** 2) * CONFIG.action_rate_weight
 
         # Penalty for the gripper touching the floor (a clean grasp leaves the pads ~3.5 mm above it)
-        floor_penalty = 0.5 * self._gripper_on_floor()
+        floor_penalty = 0.05 * self._gripper_on_floor()
+        reward -= floor_penalty
 
-        # Penalty for knocking over / tilting the brick from a botched grasp attempt
+        # Penalty for knocking over / tilting the brick from a botched grasp attempt, ONLY if the robot has touched the brick
+        # This keeps the two real-slip cases from the diagnostic (grasped, then the brick slipped out) counted as botches
+        if not self.touched_target:
+            for c in self.data.contact[:self.data.ncon]:
+                b1, b2 = self.model.geom_bodyid[c.geom1], self.model.geom_bodyid[c.geom2]
+                if self.target_body_id in (b1, b2) and (b1 in self.robot_body_ids or b2 in self.robot_body_ids):
+                    self.touched_target = True
+                    break
+
         z0 = self.init_brick_R[:, 2]                        
         z  = self.data.body(f'brick_body_{self.chosen_brick_id}').xmat.reshape(3, 3)[:, 2]
         # No delta_z condition: tipping a brick raises its centre, which used to hide every botched grasp
-        if not self.real_grasped and np.dot(z, z0) < np.cos(np.radians(20)):
+        if self.touched_target and not self.real_grasped and np.dot(z, z0) < np.cos(np.radians(20)):
             self.botched_grasp = True
 
         # Penalty for opening and closing the gripper
-        toggle_penalty = 0.2 * (self.grip_closed != self.prev_grip_closed)
+        toggle_penalty = 0.2 * (self.grip_closed != self.prev_grip_closed) * (self.n_toggles > 0)
+        self.n_toggles += self.grip_closed != self.prev_grip_closed 
+        reward -= toggle_penalty
 
         components = {'dist_reward': dist_reward,
                         'real grasped':self.real_grasped,
                         'lift progress': lift_progress,
                         'action_rate': action_rate,
                         'floor_penalty': floor_penalty,
-                        'toggle_penalty': toggle_penalty}
+                        'toggle_penalty': toggle_penalty,
+                        'phi_pose': phi_pose}
 
 
         return reward, components
@@ -379,7 +430,7 @@ class BrickGraspEnv(gym.Env):
         if self.lifted_counter >= 3:
             success = True
             remaining = CONFIG.max_steps - self.step_count
-            r_hold = 1.5   
+            r_hold = 1.5 * (0.6 + 0.4 * np.clip((0.030 - self.grasp_h) / 0.020, 0, 1))   # full bonus at h<=10 mm, 60% at h>=30 mm
             reward += r_hold * (1 - CONFIG.ppo_gamma ** remaining) / (1 - CONFIG.ppo_gamma)
             info['success'] = True
 
@@ -405,13 +456,54 @@ class BrickGraspEnv(gym.Env):
         self.data.qpos[self.joint_angle_slices] = CONFIG.home_config[:6]   # arm home BEFORE building
         self.data.ctrl[:7] = CONFIG.home_config
         self._brick_handling(self.stage.name)
+        self.failed_attempts = 0
+
+    def _pregrasp(self):
+        self.target_body_id = self.model.body(f"brick_body_{self.chosen_brick_id}").id
+        self.init_brick_pose = self.data.joint(f"brick_joint_{self.chosen_brick_id}").qpos.copy()  
+        self.init_brick_R = self.data.body(f"brick_body_{self.chosen_brick_id}").xmat.reshape(3, 3).copy()  
+
+        # Estimated brick pose (initial brick pose + some noise)
+        e = self.np_random.normal(0, 1, 3) * np.asarray(self.stage.pos_noise)   # brick frame
+        if self.np_random.random() < self.stage.pos_outlier:
+            e[0] += self.np_random.choice([-1, 1]) * self.np_random.uniform(0.010, 0.025)
+        self.p_brick_est = self.init_brick_pose[:3] + self.init_brick_R @ e
+
+        delta = self.np_random.normal(0, self.stage.rot_noise, 3)     # small rotation vector, radians
+        angle = np.linalg.norm(delta)
+        q_true = self.init_brick_pose[3:]
+        q_noise = np.array([1.0, 0, 0, 0])
+        if angle > 0:
+            mujoco.mju_axisAngle2Quat(q_noise, delta / angle, angle)
+        q_est = np.zeros(4)
+        mujoco.mju_mulQuat(q_est, q_noise, q_true)
+
+        R_est = np.zeros(9); mujoco.mju_quat2Mat(R_est, q_est)
+        R_brick = R_est.reshape(3, 3)
+        normal = R_brick[:, 2] if R_brick[2, 2] >= 0 else -R_brick[:, 2] # Checking if the orientation of the brick's frame is facing up or down in the world frame
+        approach, jaw = -normal, R_brick[:, 1]
+        self.R_brick_grasp = np.column_stack([jaw, np.cross(approach, jaw), approach])
+
+        # Teleports the arm to the pre-grasp pose
+        teleport_to_brick(self.model, self.data, self.p_brick_est, R_brick, distance=CONFIG.pregrasp_distance)
+
+        return np.linalg.norm(self.data.site_xpos[self.pinch_id] - (self.p_brick_est + normal * CONFIG.pregrasp_distance))
+
 
     def reset(self, seed=None, options=None):
         super().reset(seed=seed)
+        self.ramp_episodes += 1
 
-        if self.stage.name not in ('small_pile', 'medium_pile', 'full_pile'):
+        if self.stage.name != 'pile':
             self._fresh_scene()                    # single-brick stages: always fresh, brick chosen inside
+            candidates = [self.chosen_brick_id]
         else:
+            # A brick that isn't lifted stays put and gets chosen again; after 3 failed attempts in a row, start a new pile
+            self.failed_attempts = 0 if self.lifted else self.failed_attempts + 1
+            if self.failed_attempts >= 3:
+                self.pile_needs_rebuild = True
+                self.failed_attempts = 0
+
             if self.pile_needs_rebuild:            # True in __init__; step() sets it when diverged
                 self._fresh_scene()
                 self.pile_needs_rebuild = False
@@ -438,31 +530,18 @@ class BrickGraspEnv(gym.Env):
                 self._fresh_scene()
                 ranked = self._choose_brick_from_pile()
             self.chosen_brick_id = ranked[0][0]
+            candidates = [b for b, tier in ranked if tier == 0]
             self.pile_needs_rebuild = False
 
-        self.init_brick_pose = self.data.joint(f"brick_joint_{self.chosen_brick_id}").qpos.copy()  
-        self.init_brick_R = self.data.body(f"brick_body_{self.chosen_brick_id}").xmat.reshape(3, 3).copy()  
-
-        # Estimated brick pose (initial brick pose + some noise)
-        self.p_brick_est = self.init_brick_pose[:3] + self.np_random.normal(0, self.stage.pos_noise, 3)
-
-        delta = self.np_random.normal(0, self.stage.rot_noise, 3)     # small rotation vector, radians
-        angle = np.linalg.norm(delta)
-        q_true = self.init_brick_pose[3:]
-        q_noise = np.array([1.0, 0, 0, 0])
-        if angle > 0:
-            mujoco.mju_axisAngle2Quat(q_noise, delta / angle, angle)
-        q_est = np.zeros(4)
-        mujoco.mju_mulQuat(q_est, q_noise, q_true)
-
-        R_est = np.zeros(9); mujoco.mju_quat2Mat(R_est, q_est)
-        R_brick = R_est.reshape(3, 3)
-        normal = R_brick[:, 2] if R_brick[2, 2] >= 0 else -R_brick[:, 2] # Checking if the orientation of the brick's frame is facing up or down in the world frame
-        approach, jaw = -normal, R_brick[:, 1]
-        self.R_brick_grasp = np.column_stack([jaw, np.cross(approach, jaw), approach])
-
-        # Teleports the arm to the pre-grasp pose
-        teleport_to_brick(self.model, self.data, self.p_brick_est, R_brick, distance=CONFIG.pregrasp_distance)
+        # Pre-grasp pose of the best candidate the arm can actually reach (an unreachable one leaves the gripper cm off target)
+        for b in candidates:
+            self.chosen_brick_id = b
+            if self._pregrasp() < 0.005:
+                break
+        else:
+            self.pile_needs_rebuild = True; self.ramp_episodes -= 1     # nothing reachable: new pile, choose again
+            return self.reset()
+        self.touched_target = False
 
         # Resetting some values
         self.step_count = 0
@@ -481,11 +560,12 @@ class BrickGraspEnv(gym.Env):
 
         # Initial values for the reward computation
         real_brick_pos = self.data.body(f'brick_body_{self.chosen_brick_id}').xpos
-        pos_dist = np.linalg.norm(self.data.site_xpos[self.pinch_id] - (real_brick_pos + [0, 0, 0.01]))   # same target as _get_reward()
-        self.phi = 1 - np.tanh(4 * pos_dist)
+        self.phi = 0.0
         self.prev_phi = self.phi
         self.botched_grasp = False
+        self.grasp_h = None
         self.prev_grip_closed = False
+        self.n_toggles = 0
 
 
         # returning the obs in the reset() method
