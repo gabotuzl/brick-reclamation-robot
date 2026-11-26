@@ -35,8 +35,8 @@
       </default>
       <!-- Damping lives on the joints (integrated implicitly, so stable with the scene's Euler integrator at 2 ms;
            actuator kv this large would chatter). 400 N s/m caps the fingers near ~0.25 m/s at full force,
-           within the real 2FG14's 16-450 mm/s. -->
-      <joint type="slide" range="0 0.025" armature="0.01" damping="400"/>
+           within the real 2FG14's 16-450 mm/s. ARMATURE SET AT 0.5 TO REFLECT DRIVE INERTIA NEEDED FOR STABLE GRASPING OF BRICK-->
+      <joint type="slide" range="0 0.025" armature="0.5" damping="400"/> 
     </default>
   </default>
 
