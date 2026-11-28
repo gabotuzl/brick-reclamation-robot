@@ -8,7 +8,7 @@ the run stops when nothing is grasp-ready and nothing is left to topple (2 toppl
 Run from the repo root:
     python -m reinforcement_learning.clear_pile
     python -m reinforcement_learning.clear_pile --seed 3 --speed 0.5
-    python -m reinforcement_learning.clear_pile --target_radius 0.5 --max_tilt 80 --clear_tol 0.2
+    python -m reinforcement_learning.clear_pile --target_radius 0.5 --max_tilt 80
 
 Close the viewer window to stop.
 
@@ -17,6 +17,7 @@ When it gets stuck, a marker over each remaining brick shows why it isn't grasp-
     yellow = flat, visible and clear, but outside --target_radius
     orange = flat and visible, but the open gripper collides with a neighbour (or can't reach it)
     red    = tilted past the limit        purple = fewer than --min_pixels visible from the overview camera
+    blue   = closer than --base_clearance to the robot base (the arm folds into itself there): never grasped or toppled
 """
 import argparse
 import collections
@@ -33,13 +34,14 @@ from stable_baselines3 import PPO
 from data_collection.wrist_classification import overview_pixels
 from reinforcement_learning.env import CONFIG, CURRICULUM, BrickGraspEnv
 from reinforcement_learning.train import RUNS
-from sim.robot_movement import ready_pose_facing, solve_ik, teleport_to_brick
+from sim.robot_movement import ready_pose_facing, solve_ik
 
 
 torch.backends.nnpack.set_flags(False)
 COLORS = {"ready": [0.1, 0.9, 0.1, 1], "outside": [1, 0.9, 0, 1], "blocked": [1, 0.5, 0, 1],
           "tilted": [0.9, 0.1, 0.1, 1], "hidden": [0.6, 0.2, 0.9, 1]}
-COLOR_NAMES = {"ready": "green", "outside": "yellow", "blocked": "orange", "tilted": "red", "hidden": "purple"}
+COLORS["near base"] = [0.1, 0.4, 1, 1]
+COLOR_NAMES = {"ready": "green", "outside": "yellow", "blocked": "orange", "tilted": "red", "hidden": "purple", "near base": "blue"}
 
 
 class PileStuck(Exception):
@@ -54,13 +56,13 @@ def main():
     parser.add_argument("--speed", type=float, default=1.0)
     parser.add_argument("--target_radius", type=float, default=CONFIG.workspace_radius - 0.03,
                         help="bricks this far from the pile center (m) get targeted; the training default is 0.22")
-    parser.add_argument("--clear_tol", type=float, default=0.002,
-                        help="overlap (m) the open gripper at the grasp pose may have with neighbours; env default 0.002, "
-                             "e.g. 0.02 lets a neighbour's corner/side through, 1 skips the check (reach is still checked)")
     parser.add_argument("--min_pixels", type=int, default=500,
                         help="overview-camera pixels a brick needs to be chosen (env default 1; fully visible flat brick ~1200-1500)")
     parser.add_argument("--max_tilt", type=float, default=CONFIG.max_brick_tilt,
                         help="degrees of tilt a brick may have to be targeted (training used 45; needs --ramp_episodes >= 5500)")
+    parser.add_argument("--base_clearance", type=float, default=0.35,
+                        help="bricks closer than this (m, horizontal) to the robot base are left alone; straight-down reach "
+                             "is collision-free from 0.30, training bricks were >= 0.38")
     parser.add_argument("--no_topple", dest="topple", action="store_false",
                         help="stop when stuck instead of toppling tilted bricks")
     args = parser.parse_args()
@@ -72,24 +74,6 @@ def main():
     env.ramp_episodes = args.ramp_episodes
     env.min_pixels = args.min_pixels
 
-    def grasp_clear(b):
-        # env._grasp_clear with an adjustable overlap tolerance (the env's is fixed at 2 mm)
-        body = env.data.body(f"brick_body_{b}")
-        R = body.xmat.reshape(3, 3).copy()
-        goal = body.xpos + 0.01 * (R[:, 2] if R[2, 2] >= 0 else -R[:, 2])
-        q, ctrl = env.data.qpos[env.joint_angle_slices].copy(), env.data.ctrl[:6].copy()
-        teleport_to_brick(env.model, env.data, body.xpos.copy(), R, distance=0.01)
-        clear = np.linalg.norm(env.data.site_xpos[env.pinch_id] - goal) < 0.005
-        for c in env.data.contact[:env.data.ncon]:
-            b1, b2 = env.model.geom_bodyid[c.geom1], env.model.geom_bodyid[c.geom2]
-            r1, r2 = b1 in env.robot_body_ids, b2 in env.robot_body_ids
-            if r1 != r2 and (b2 if r1 else b1) != body.id and c.dist < -args.clear_tol:
-                clear = False
-        env.data.qpos[env.joint_angle_slices], env.data.ctrl[:6] = q, ctrl
-        mujoco.mj_forward(env.model, env.data)
-        return clear
-    env._grasp_clear = grasp_clear
-
     # Hooks into env.reset(): never rebuild the pile once grasping started, and rank twice-failed bricks out of tier 0
     fails, started = {}, [False]
     fresh_scene, choose = env._fresh_scene, env._choose_brick_from_pile
@@ -98,8 +82,11 @@ def main():
             raise PileStuck
         fresh_scene()
     seen = {}                                        # overview pixels per brick at the last choice, for the attempt printout
+    def near_base(b):
+        return np.hypot(*env.data.body(f"brick_body_{b}").xpos[:2]) < args.base_clearance   # robot base at the world origin
+
     def choose_skipping_failed():
-        ranked = [(b, max(tier, 1) if fails.get(b, 0) >= 2 else tier) for b, tier in choose()]
+        ranked = [(b, max(tier, 1) if fails.get(b, 0) >= 2 or near_base(b) else tier) for b, tier in choose()]
         seen.update(enumerate(overview_pixels(env.model, env.data, env.overview_cam)))
         return sorted(ranked, key=lambda r: r[1])   # stable: keeps the env's order within a tier
     env._fresh_scene, env._choose_brick_from_pile = no_rebuild, choose_skipping_failed
@@ -123,7 +110,7 @@ def main():
                 continue
             with contextlib.redirect_stdout(io.StringIO()):   # silences teleport's "out of reach" prints
                 clear = env._grasp_clear(b)
-            kind = ("tilted" if abs(body.xmat[8]) < np.cos(np.radians(tilt_max)) else "hidden" if pixels[b] < args.min_pixels
+            kind = ("near base" if near_base(b) else "tilted" if abs(body.xmat[8]) < np.cos(np.radians(tilt_max)) else "hidden" if pixels[b] < args.min_pixels
                     else "blocked" if not clear else "outside" if r > args.target_radius else "ready")
             counts[kind] += 1
             mujoco.mjv_initGeom(scn.geoms[scn.ngeom], mujoco.mjtGeom.mjGEOM_SPHERE, [0.015, 0, 0],
@@ -140,7 +127,7 @@ def main():
         pixels = overview_pixels(env.model, env.data, env.overview_cam)
         cands = [(-env.data.body(f"brick_body_{b}").xpos[2], b) for b in range(len(pixels))
                  if np.hypot(*(env.data.body(f"brick_body_{b}").xpos[:2] - CONFIG.pile_center)) <= args.target_radius
-                 and pixels[b] >= args.min_pixels and tilt_of(b) > tilt_limit() and topples.get(b, 0) < 2]
+                 and pixels[b] >= args.min_pixels and tilt_of(b) > tilt_limit() and topples.get(b, 0) < 2 and not near_base(b)]
         return min(cands)[1] if cands else None
 
     def run(viewer, seconds):
@@ -174,7 +161,9 @@ def main():
         d = np.array([t[0], t[1], 0.0]) / max(np.hypot(t[0], t[1]), 1e-6)
         if (d[:2] @ (c[:2] - CONFIG.pile_center) < 0) != (topples[b] > 1):   # 1st try away from the pile center, 2nd towards it
             d = -d
-        z = c[2] + ext(np.array([0, 0, 1.0])) - 0.012                        # pads just below the top edge: tips, doesn't slide
+        # Pads (±23 mm around the pinch) cover the top ~25 mm. Pushing at the top 15-20 mm only tipped fewer bricks
+        # in the pile (52% vs 82% at the top 35 mm), so this is a middle ground.
+        z = c[2] + ext(np.array([0, 0, 1.0])) - 0.002
         start = np.array([*(c[:2] - d[:2] * (ext(d) + 0.04)), z])
         end = np.array([*(c[:2] + d[:2] * 0.06), z])
         above = np.array([*start[:2], max(z + 0.15, 0.35)])
