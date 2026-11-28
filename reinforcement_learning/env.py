@@ -111,6 +111,7 @@ class BrickGraspEnv(gym.Env):
         self.step_count = 0
         self.ramp_episodes = 0    # Drives the planar stage's spread ramp in _brick_handling()
         self.failed_attempts = 0  # failed episodes in a row on the current pile; 3 triggers a rebuild in reset()
+        self.min_pixels = 1       # overview-camera pixels a brick needs to count as visible (a fully visible flat brick is ~1200-1500)
 
 
 
@@ -220,7 +221,7 @@ class BrickGraspEnv(gym.Env):
             if np.hypot(x - cx, y - cy) > CONFIG.workspace_radius-0.03: # targets keep a 3 cm margin from the out-of-bounds line      # outside the workspace: never chosen
                 continue                                                 # (parked bricks at x = -4 also fail this)
             flat = abs(body.xmat[8]) >= np.cos(np.radians(tilt_max))
-            visible = pixels[b] > 0
+            visible = pixels[b] >= self.min_pixels
             tier = 0 if (flat and visible and self._grasp_clear(b)) else 1 if visible else 2
             ranked.append((tier, -z, -pixels[b], b))
 
