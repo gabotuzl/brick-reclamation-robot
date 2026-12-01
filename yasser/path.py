@@ -51,11 +51,12 @@ def unwrap_near(angle: float, ref_angle: float) -> float:
 class UR10ePathPlanner:
     """
     Smooth Cylindrical Path Planner for UR10e + OnRobot 2FG14:
-      - Rotates the held brick by 90 deg (`+ pi/2`) relative to `R_ee` so the 90mm brick width
-        sits crosswise between the two black 2FG14 fingers (instead of swallowing the fingers
-        inside the 190mm length!).
-      - Positions the brick at `local_pinch_offset = [0.0, 0.258, 0.0]` and sets `CLOSE_GRIPPER`
-        to ~91mm so both black fingers are 100% visible clamping the outside faces of the brick.
+      - Good bricks (`is_good=True`) are stacked neatly on the Left wooden pallet and anchored.
+      - Damaged bricks (`is_good=False`) drop straight down from the gripper's exact position
+        into the Rear Reject Bin using collision bitmask 2 (collides with bin & other dropped
+        bricks, never kicked by the gripper fingers).
+      - Auto-scales cylindrical arc duration for large base swings so all 3 columns of the
+        rear reject bin are reached without timing out.
     """
     TRANSIT_Z = 0.48
 
@@ -75,18 +76,19 @@ class UR10ePathPlanner:
                 self.OPEN_GRIPPER = float(ctrl_min)
                 self.CLOSE_GRIPPER = float(0.85 * ctrl_max)
             else:
-                # OnRobot 2FG14: open wide (105mm), close to ~91mm (72% of stroke) so the black
-                # fingers visibly clamp the outside walls of the 90mm brick!
                 self.OPEN_GRIPPER = float(ctrl_max)
-                self.CLOSE_GRIPPER = float(ctrl_min + 0.72 * (ctrl_max - ctrl_min))
+                if ctrl_max <= 0.20:
+                    self.CLOSE_GRIPPER = float(np.clip(0.045 if ctrl_max < 0.08 else 0.090, ctrl_min, ctrl_max))
+                else:
+                    self.CLOSE_GRIPPER = float(ctrl_min + 0.72 * (ctrl_max - ctrl_min))
         else:
             self.OPEN_GRIPPER = 0.0
             self.CLOSE_GRIPPER = 220.0
 
-        # Critical joint damping & rotor armature for smooth, overshoot-free tracking
+        # Joint damping & rotor armature (base damping lowered to 75.0 so 189-deg swings reach cleanly)
         self.model.dof_damping[:6] = np.maximum(
             self.model.dof_damping[:6],
-            np.array([150.0, 220.0, 160.0, 50.0, 50.0, 25.0])
+            np.array([75.0, 220.0, 160.0, 50.0, 50.0, 25.0])
         )
         self.model.dof_armature[:6] = np.maximum(
             self.model.dof_armature[:6],
@@ -94,7 +96,6 @@ class UR10ePathPlanner:
         )
 
         self.ee_body_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "wrist_3_link")
-        # 0.258m places the brick near the lower tips of the black 2FG14 fingers so the fingers are clearly visible!
         self.local_pinch_offset = np.array([0.0, 0.258, 0.0], dtype=float)
 
         # 2. HOME POSITION (Flipped-L shape directly above the Brick Pile at [0.60, 0.00, 0.48])
@@ -104,6 +105,21 @@ class UR10ePathPlanner:
             yaw_rad=0.0,
             q_seed=np.array([-1.5708, -1.2200, 1.5500, -1.9008, -1.5708, 0.0000])
         )
+
+        # 1. PARKING POSITION (Open floor space in the -Y quadrant between the bin and the pile)
+        #    Seeded from HOME_Q so moving between PARKING and HOME is always a short ~75-deg swing
+        self.PARKING_POS = np.array([0.15, -0.58, self.TRANSIT_Z], dtype=float)
+        self.PARKING_Q = self.solve_IK(
+            self.PARKING_POS,
+            yaw_rad=0.0,
+            q_seed=self.HOME_Q
+        )
+
+        # 180-deg wrist-rotated pose at HOME_Q for checking the opposite side of the brick
+        self.HOME_FLIP_Q = self.HOME_Q.copy()
+        self.HOME_FLIP_Q[5] += np.pi
+
+        self.q_cmd_prev = self.PARKING_Q.copy()
 
         # 180-deg wrist-rotated pose at HOME_Q for checking the opposite side of the brick
         self.HOME_FLIP_Q = self.HOME_Q.copy()
@@ -124,25 +140,25 @@ class UR10ePathPlanner:
         return pinch_pos, R_ee
 
     def _get_brick_yaw_from_ee(self, R_ee: np.ndarray) -> float:
-        """
-        Computes the brick's horizontal yaw from `wrist_3_link` orientation `R_ee`,
-        rotated by +90 deg (`pi/2`) so the brick's 90mm width sits crosswise between
-        the two visible black 2FG14 fingers!
-        """
         return float(np.arctan2(R_ee[1, 0], R_ee[0, 0]) + (np.pi / 2.0))
 
-    def _disable_brick_collision(self, brick_idx: int):
-        """Disables collision on `brick_geom_{brick_idx}` so the 2FG14 fingers never snag it."""
+    def _set_brick_collision_mask(self, brick_idx: int, mask: int):
+        """
+        Sets collision bitmask on `brick_geom_{brick_idx}`:
+          - 0: Disabled (while held or anchored on pallet)
+          - 2: Collides with reject bin (mask 3) and other dropped bricks (mask 2),
+               while ignoring the 2FG14 gripper fingers (mask 1) so bricks drop straight down.
+        """
         geom_id = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_GEOM, f"brick_geom_{brick_idx}")
         if geom_id != -1:
-            self.model.geom_contype[geom_id] = 0
-            self.model.geom_conaffinity[geom_id] = 0
+            self.model.geom_contype[geom_id] = int(mask)
+            self.model.geom_conaffinity[geom_id] = int(mask)
 
     def teleport_brick_to_gripper(self, brick_idx: int):
         """Teleports `brick_idx` directly between the black 2FG14 finger pads at `HOME_Q`."""
         self.held_brick_idx = int(brick_idx)
         self.stacked_bricks.pop(self.held_brick_idx, None)
-        self._disable_brick_collision(self.held_brick_idx)
+        self._set_brick_collision_mask(self.held_brick_idx, 0)
 
         pinch_pos, R_ee = self.get_pinch_pos_and_mat(self.data)
         brick_joint = self.data.joint(f"brick_joint_{self.held_brick_idx}")
@@ -156,11 +172,7 @@ class UR10ePathPlanner:
         mujoco.mj_forward(self.model, self.data)
 
     def _solve_planar_rz(self, r_target: float, z_target: float, q12_seed=None):
-        """
-        Solves 2D planar (R, Z) -> (q1, q2) with wide radial (0.36m..1.06m) and vertical
-        (0.02m..0.70m) bounds so the robot reaches all 3 rows and 4 columns with zero offset!
-        """
-        r_clamped = float(np.clip(r_target, 0.36, 1.06))
+        r_clamped = float(np.clip(r_target, 0.30, 1.06))
         z_clamped = float(np.clip(z_target, 0.020, 0.70))
 
         q1, q2 = (-1.22, 1.55) if q12_seed is None else (float(q12_seed[0]), float(q12_seed[1]))
@@ -196,7 +208,6 @@ class UR10ePathPlanner:
         return q1, q2, p0
 
     def solve_IK(self, target_xyz: np.ndarray, yaw_rad: float = 0.0, q_seed: np.ndarray = None) -> np.ndarray:
-        """Decoupled cylindrical Flipped-L IK solver with shortest-path angle unwrapping."""
         x, y, z = float(target_xyz[0]), float(target_xyz[1]), float(target_xyz[2])
         r_target = np.hypot(x, y)
 
@@ -231,6 +242,7 @@ class UR10ePathPlanner:
         lock_brick=False,
         settle=True,
         release_pose=None,
+        anchor_on_release=True,
         on_release_callback=None,
         label=""
     ):
@@ -242,11 +254,19 @@ class UR10ePathPlanner:
             "lock_brick": bool(lock_brick),
             "settle": bool(settle),
             "release_pose": release_pose,
+            "anchor_on_release": bool(anchor_on_release),
             "on_release_callback": on_release_callback,
             "label": label
         })
 
-    def add_release_in_place(self, duration=0.30, release_pose=None, on_release_callback=None, label=""):
+    def add_release_in_place(
+        self,
+        duration=0.35,
+        release_pose=None,
+        anchor_on_release=True,
+        on_release_callback=None,
+        label=""
+    ):
         self.segments.append({
             "type": "RELEASE_HOLD",
             "gripper": float(self.OPEN_GRIPPER),
@@ -254,6 +274,7 @@ class UR10ePathPlanner:
             "lock_brick": False,
             "settle": True,
             "release_pose": release_pose,
+            "anchor_on_release": bool(anchor_on_release),
             "on_release_callback": on_release_callback,
             "label": label
         })
@@ -269,12 +290,18 @@ class UR10ePathPlanner:
         lock_brick=False,
         settle=True,
         use_actual_start_yaw=False,
+        prefer_neg_y=False,
         label=""
     ):
         r0 = float(np.hypot(p_start[0], p_start[1]))
         r1 = float(np.hypot(p_end[0], p_end[1]))
         th0 = float(np.arctan2(p_start[1], p_start[0]))
         th1 = unwrap_near(float(np.arctan2(p_end[1], p_end[0])), th0)
+        if prefer_neg_y and th1 > 0.0:
+            th1 -= 2.0 * np.pi
+
+        # Scale duration for large base swings so the arm always reaches the left (+Y) bin column
+        scaled_duration = max(float(duration), abs(th1 - th0) / 1.6)
 
         self.segments.append({
             "type": "CYLINDRICAL_ARC",
@@ -288,10 +315,11 @@ class UR10ePathPlanner:
             "yaw1": unwrap_near(float(yaw_end), float(yaw_start)),
             "use_actual_start_yaw": bool(use_actual_start_yaw),
             "gripper": float(gripper_val),
-            "duration": float(duration),
+            "duration": scaled_duration,
             "lock_brick": bool(lock_brick),
             "settle": bool(settle),
             "release_pose": None,
+            "anchor_on_release": True,
             "on_release_callback": None,
             "label": label
         })
@@ -321,6 +349,7 @@ class UR10ePathPlanner:
             "lock_brick": bool(lock_brick),
             "settle": bool(settle),
             "release_pose": None,
+            "anchor_on_release": True,
             "on_release_callback": None,
             "label": label
         })
@@ -352,40 +381,49 @@ class UR10ePathPlanner:
         safe_transit_z = max(self.TRANSIT_Z, place_z + 0.14)
         pre_place_pos = np.array([xy[0], xy[1], safe_transit_z], dtype=float)
 
+        # 3. Carry brick along smooth cylindrical arc (via -Y for Damaged Reject Bin)
         self.add_cylindrical_arc(
             p_start=self.HOME_POS,
             p_end=pre_place_pos,
             yaw_start=0.0,
             yaw_end=slot_yaw,
             gripper_val=self.CLOSE_GRIPPER,
-            duration=1.25,
+            duration=1.35,
             lock_brick=True,
             settle=True,
             use_actual_start_yaw=True,
+            prefer_neg_y=(not is_good),
             label=f"3. Carry brick along smooth cylindrical arc to {pile_label}"
         )
 
+        # 4. Descend straight down to pallet slot (for Good) or above bin rim (for Damaged)
         self.add_vertical_line(
             xy, safe_transit_z, place_z, slot_yaw, self.CLOSE_GRIPPER,
-            duration=0.85, lock_brick=True, settle=True, lock_current_yaw=True,
-            label=f"4. Descend straight down to slot (x={xy[0]:.3f}m, y={xy[1]:.3f}m, z={place_z:.3f}m)"
+            duration=0.75, lock_brick=True, settle=True, lock_current_yaw=True,
+            label=f"4. Descend straight down to {pile_label} (x={xy[0]:.3f}m, y={xy[1]:.3f}m, z={place_z:.3f}m)"
         )
 
+        # 5. RELEASE brick:
+        #    - Good bricks (`anchor_on_release=True`) stay anchored neatly on the pallet.
+        #    - Damaged bricks (`anchor_on_release=False`) drop straight down from the gripper!
         self.add_release_in_place(
-            duration=0.30,
+            duration=0.35,
             release_pose=(slot_pos.copy(), float(slot_yaw)),
+            anchor_on_release=bool(is_good),
             on_release_callback=on_release_callback,
-            label="5. RELEASE brick onto stack (zero rotation)"
+            label="5. RELEASE brick (zero rotation)"
         )
 
+        # 6a. RETREAT straight vertical line up until clear
         self.add_vertical_line(
             xy, place_z, safe_transit_z, slot_yaw, self.OPEN_GRIPPER,
-            duration=0.70, lock_brick=False, settle=True, lock_current_yaw=True,
-            label="6a. RETREAT straight vertical line up (no rotation until clear of brick)"
+            duration=0.65, lock_brick=False, settle=True, lock_current_yaw=True,
+            label="6a. RETREAT straight vertical line up"
         )
 
+        # 6b. Return to HOME POSITION (above brick pile)
         self.add_joint_move(
-            self.HOME_Q, self.OPEN_GRIPPER, duration=1.10,
+            self.HOME_Q, self.OPEN_GRIPPER, duration=1.55,
             lock_brick=False, settle=True,
             label="6b. Return to HOME POSITION (above brick pile) for next brick"
         )
@@ -397,24 +435,35 @@ class UR10ePathPlanner:
             label="FINAL: All bricks sorted! Moving from HOME POSITION to PARKING POSITION"
         )
 
-    def _release_held_brick_now(self, seg: dict):
+    def _release_held_brick_now(self, seg: dict, pinch_pos: np.ndarray, R_ee: np.ndarray):
         if self.held_brick_idx is None or seg.get("release_pose") is None:
             return
         rel_pos, rel_yaw = seg["release_pose"]
         b_idx = int(self.held_brick_idx)
         self.held_brick_idx = None
 
-        self._disable_brick_collision(b_idx)
         if self.model.neq > 0:
             self.data.eq_active[:] = 0
 
-        quat = yaw_to_quat(rel_yaw)
         brick_joint = self.data.joint(f"brick_joint_{b_idx}")
-        brick_joint.qpos[:3] = rel_pos
-        brick_joint.qpos[3:7] = quat
-        brick_joint.qvel[:] = 0.0
 
-        self.stacked_bricks[b_idx] = (rel_pos.copy(), quat.copy())
+        if seg.get("anchor_on_release", True):
+            # Good brick on pallet: align cleanly to slot and anchor
+            quat = yaw_to_quat(rel_yaw)
+            brick_joint.qpos[:3] = rel_pos
+            brick_joint.qpos[3:7] = quat
+            brick_joint.qvel[:] = 0.0
+            self._set_brick_collision_mask(b_idx, 0)
+            self.stacked_bricks[b_idx] = (rel_pos.copy(), quat.copy())
+        else:
+            # Damaged brick in bin: drop from EXACT current gripper position & orientation!
+            # Collision mask 2 collides with the bin (mask 3) and other dropped bricks (mask 2),
+            # but ignores the 2FG14 fingers (mask 1) so the brick falls straight down with zero kick.
+            jaw_yaw = self._get_brick_yaw_from_ee(R_ee)
+            brick_joint.qpos[:3] = pinch_pos
+            brick_joint.qpos[3:7] = yaw_to_quat(jaw_yaw)
+            brick_joint.qvel[:] = 0.0
+            self._set_brick_collision_mask(b_idx, 2)
 
         if seg.get("on_release_callback") is not None:
             seg["on_release_callback"]()
@@ -474,10 +523,11 @@ class UR10ePathPlanner:
         if seg.get("release_pose") is not None and self.held_brick_idx is not None:
             rel_pos, _ = seg["release_pose"]
             xy_err = float(np.hypot(pinch_pos[0] - rel_pos[0], pinch_pos[1] - rel_pos[1]))
-            if xy_err <= 0.018 or elapsed >= T:
-                self._release_held_brick_now(seg)
+            ready_to_drop = (elapsed >= 0.08) if not seg.get("anchor_on_release", True) else True
+            if ready_to_drop and (xy_err <= 0.018 or elapsed >= T):
+                self._release_held_brick_now(seg, pinch_pos, R_ee)
 
-        # 1. ATTACH LOGIC: Lock the brick between the visible black 2FG14 finger pads!
+        # 1. ATTACH LOGIC: Lock held brick between the black 2FG14 finger pads
         if self.held_brick_idx is not None:
             brick_joint = self.data.joint(f"brick_joint_{self.held_brick_idx}")
             brick_joint.qpos[:3] = pinch_pos
@@ -485,7 +535,7 @@ class UR10ePathPlanner:
             brick_joint.qpos[3:7] = yaw_to_quat(jaw_yaw)
             brick_joint.qvel[:] = 0.0
 
-        # 2. STACK ANCHOR LOGIC: Keep all released bricks firmly in their stack slots!
+        # 2. STACK ANCHOR LOGIC: Keep stacked Good bricks firmly in their pallet slots
         for b_idx, (st_pos, st_quat) in self.stacked_bricks.items():
             b_joint = self.data.joint(f"brick_joint_{b_idx}")
             b_joint.qpos[:3] = st_pos

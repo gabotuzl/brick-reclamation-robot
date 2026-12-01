@@ -43,49 +43,31 @@ def add_wooden_pallet(
     center_xy: tuple,
     size_xyz: tuple = (0.96, 0.44, 0.10)
 ):
-    """
-    Adds a realistic, raised 3D wooden industrial pallet (or loads `assets/pallet.stl` if present)
-    at `center_xy`.
-      - Acts as a physical barrier so scattered floor bricks NEVER roll into the sorting zones!
-      - Elevates the stacking surface by `size_xyz[2]` (10 cm) off the floor.
-    """
+    """Adds a solid 3D wooden pallet for stacking Good bricks."""
     lx, ly, hz = size_xyz
     cx, cy = center_xy
 
     pallet_body = spec.worldbody.add_body(name=name, pos=[cx, cy, 0.0])
 
-    # Solid collision barrier box (keeps stray falling bricks from entering the pallet footprint!)
-    pallet_body.add_geom(
-        name=f"{name}_collision_base",
-        type=mujoco.mjtGeom.mjGEOM_BOX,
-        size=[lx / 2.0, ly / 2.0, hz / 2.0],
-        pos=[0.0, 0.0, hz / 2.0],
-        rgba=[0.58, 0.41, 0.24, 0.0],  # Invisible solid collision volume
-        contype=1,
-        conaffinity=1
-    )
-
-    # Visual 3D Wooden Pallet: 3 longitudinal stringer beams + 7 top deck slats
     beam_h = 0.075
     slat_h = hz - beam_h
-    wood_dark = [0.55, 0.38, 0.21, 1.0]
-    wood_light = [0.76, 0.57, 0.35, 1.0]
+    wood_dark = [0.52, 0.35, 0.18, 1.0]
+    wood_light_1 = [0.78, 0.59, 0.37, 1.0]
+    wood_light_2 = [0.71, 0.52, 0.31, 1.0]
 
-    # 3 Support Stringers along X
-    for i, y_off in enumerate([-ly * 0.42, 0.0, ly * 0.42]):
+    for i, y_off in enumerate([-ly * 0.44, 0.0, ly * 0.44]):
         pallet_body.add_geom(
             name=f"{name}_beam_{i}",
             type=mujoco.mjtGeom.mjGEOM_BOX,
-            size=[lx / 2.0, 0.025, beam_h / 2.0],
+            size=[lx / 2.0, 0.030, beam_h / 2.0],
             pos=[0.0, y_off, beam_h / 2.0],
             rgba=wood_dark,
-            contype=0,
-            conaffinity=0
+            contype=1,
+            conaffinity=1
         )
 
-    # 7 Top Deck Boards along X (forming the slatted pallet surface at z = hz)
     n_slats = 7
-    slat_w = (ly / n_slats) * 0.78
+    slat_w = (ly / n_slats) * 0.80
     y_positions = np.linspace(-ly / 2.0 + slat_w / 2.0, ly / 2.0 - slat_w / 2.0, n_slats)
     for j, y_slat in enumerate(y_positions):
         pallet_body.add_geom(
@@ -93,16 +75,74 @@ def add_wooden_pallet(
             type=mujoco.mjtGeom.mjGEOM_BOX,
             size=[lx / 2.0, slat_w / 2.0, slat_h / 2.0],
             pos=[0.0, float(y_slat), beam_h + slat_h / 2.0],
-            rgba=wood_light if (j % 2 == 0) else [0.70, 0.51, 0.30, 1.0],
-            contype=0,
-            conaffinity=0
+            rgba=wood_light_1 if (j % 2 == 0) else wood_light_2,
+            contype=1,
+            conaffinity=1
+        )
+
+
+def add_reject_bin(
+    spec: mujoco.MjSpec,
+    name: str,
+    center_xy: tuple,
+    size_xyz: tuple = (0.68, 0.86, 0.30),
+    wall_thick: float = 0.025
+):
+    """
+    Adds a wide open-top industrial reject bin (solid base + 4 side walls) behind the robot.
+    Front wall sits at x = -0.34m (34cm clear of the UR10e shoulder/pedestal).
+    Uses contype=3, conaffinity=3 so dropped bricks (mask 2) collide solidly with the bin.
+    """
+    lx, ly, hz = size_xyz
+    cx, cy = center_xy
+
+    bin_body = spec.worldbody.add_body(name=name, pos=[cx, cy, 0.0])
+    bin_floor_rgba = [0.22, 0.25, 0.29, 1.0]
+    bin_wall_rgba = [0.28, 0.32, 0.38, 1.0]
+
+    # Solid bottom floor plate
+    bin_body.add_geom(
+        name=f"{name}_floor",
+        type=mujoco.mjtGeom.mjGEOM_BOX,
+        size=[lx / 2.0, ly / 2.0, wall_thick / 2.0],
+        pos=[0.0, 0.0, wall_thick / 2.0],
+        rgba=bin_floor_rgba,
+        contype=3,
+        conaffinity=3
+    )
+
+    # Front & Back walls (along Y)
+    for side, x_off in [("back", -lx / 2.0 + wall_thick / 2.0), ("front", lx / 2.0 - wall_thick / 2.0)]:
+        bin_body.add_geom(
+            name=f"{name}_wall_{side}",
+            type=mujoco.mjtGeom.mjGEOM_BOX,
+            size=[wall_thick / 2.0, ly / 2.0, hz / 2.0],
+            pos=[x_off, 0.0, hz / 2.0],
+            rgba=bin_wall_rgba,
+            contype=3,
+            conaffinity=3
+        )
+
+    # Left & Right walls (along X)
+    for side, y_off in [("right", -ly / 2.0 + wall_thick / 2.0), ("left", ly / 2.0 - wall_thick / 2.0)]:
+        bin_body.add_geom(
+            name=f"{name}_wall_{side}",
+            type=mujoco.mjtGeom.mjGEOM_BOX,
+            size=[lx / 2.0, wall_thick / 2.0, hz / 2.0],
+            pos=[0.0, y_off, hz / 2.0],
+            rgba=bin_wall_rgba,
+            contype=3,
+            conaffinity=3
         )
 
 
 GRIPPER = find_gripper_xml()
 N_BRICKS = 50
-PILE_CENTER = [0.68, 0.0]  # Shifted slightly forward (+0.68m) to keep pile even cleaner
-PALLET_HEIGHT = 0.10       # 10 cm tall raised wooden pallets
+PILE_CENTER = [0.68, 0.0]
+PALLET_HEIGHT = 0.10
+BIN_HEIGHT = 0.30
+BIN_CENTER = (-0.68, -0.19)           # X in [-1.02, -0.34], Y in [-0.62, +0.24]
+BIN_SIZE = (0.68, 0.86, BIN_HEIGHT)
 
 
 class Every:
@@ -130,11 +170,9 @@ if __name__ == '__main__':
     spec.option.cone = mujoco.mjtCone.mjCONE_ELLIPTIC
     spec.option.impratio = 10
 
-    # 1. Add Left (GOOD) and Right (DAMAGED) raised wooden pallets to the scene!
-    #    Grid X spans col 0..3: [-0.34, +0.344] -> center X = 0.00, length = 0.96m
-    #    Grid Y spans row 0..2: [±0.50, ±0.756] -> center Y = ±0.628, width = 0.44m
+    # 1. Add Left Wooden Pallet (GOOD bricks) and Wide Rear Open-Top Reject Bin (DAMAGED bricks)
     add_wooden_pallet(spec, "good_pallet", center_xy=(0.00, 0.628), size_xyz=(0.96, 0.44, PALLET_HEIGHT))
-    add_wooden_pallet(spec, "damaged_pallet", center_xy=(0.00, -0.628), size_xyz=(0.96, 0.44, PALLET_HEIGHT))
+    add_reject_bin(spec, "damaged_bin", center_xy=BIN_CENTER, size_xyz=BIN_SIZE)
 
     add_bricks(spec, n_bricks=N_BRICKS, perfect_bricks=False)
     add_camera(spec, "overview", pos=[0.5, -1.0, 1.5], target=[0.5, 0.0, 0.0])
@@ -152,13 +190,15 @@ if __name__ == '__main__':
 
     path_planner = UR10ePathPlanner(model, data)
 
-    # 2. Initialize BrickStacker at z = PALLET_HEIGHT (0.10m) so bricks stack on top of the pallets!
+    # 2. Initialize BrickStacker: Good bricks stack on pallet (z=0.10m), Damaged bricks drop into 9 bin points (z=0.40m)
     stacker = BrickStacker(
-        good_origin=(-0.34, 0.50, PALLET_HEIGHT),      # Left Pallet (+Y), elevated at z = 0.10m
-        damaged_origin=(-0.34, -0.50, PALLET_HEIGHT),  # Right Pallet (-Y), elevated at z = 0.10m
+        good_origin=(-0.34, 0.50, PALLET_HEIGHT),
+        damaged_origin=(BIN_CENTER[0], BIN_CENTER[1], BIN_HEIGHT + 0.10),
+        bin_center=BIN_CENTER,
+        bin_size=BIN_SIZE,
         brick_dim=(0.190, 0.090, 0.050),
-        finger_clearance_gap=0.038,                    # 38mm clearance (> 2FG14 finger width)
-        n_rows=3,                                      # 3 rows x 4 cols = 12 bricks/layer
+        finger_clearance_gap=0.038,
+        n_rows=3,
         n_cols=4
     )
 
@@ -180,7 +220,7 @@ if __name__ == '__main__':
     side2_pass_cached = False
     summary_printed = False
 
-    print(f"[main_yasser.py] Added dual wooden pallets (height={PALLET_HEIGHT*100:.0f}cm) for GOOD & DAMAGED stacks.")
+    print("[main_yasser.py] Added Left GOOD Pallet and Wide Rear DAMAGED Reject Bin (0.68m x 0.86m x 0.30m).")
     print(f"[main_yasser.py] Robot waiting at PARKING POSITION. Dropping {N_BRICKS} bricks...")
 
     for _ in run_viewer(model, data):
@@ -197,7 +237,7 @@ if __name__ == '__main__':
                 pile_settled_time = data.time + 1.5
                 print(f"[main_yasser.py] All {N_BRICKS} bricks dropped. Moving from PARKING to HOME POSITION...")
 
-        # PHASE 2: Execute Sorting Loop onto the Raised Wooden Pallets
+        # PHASE 2: Execute Sorting Loop
         if pile_settled_time is not None and data.time >= pile_settled_time:
             is_busy = path_planner.step(data.time)
 
@@ -232,11 +272,11 @@ if __name__ == '__main__':
                             f"on pile BEFORE grasp, then attached to 2FG14 gripper at HOME POSITION."
                         )
 
-                        # 3a. If DAMAGED on Check 1 -> Calculate next DAMAGED pallet slot & sort immediately!
+                        # 3a. If DAMAGED on Check 1 -> Drop directly into Rear Reject Bin
                         if not check1_good:
                             slot_pos, slot_yaw, layer_num, slot_num = stacker.peek_next_slot(is_good=False)
-                            pile_label = f"DAMAGED Pallet (Layer {layer_num}, Slot #{slot_num})"
-                            print(f"  -> [Pre-Grasp Check 1: DAMAGED] Skipping 180-deg rotation -> Sorting to {pile_label}")
+                            pile_label = f"DAMAGED Reject Bin (Drop #{slot_num})"
+                            print(f"  -> [Pre-Grasp Check 1: DAMAGED] Skipping 180-deg rotation -> Dropping in {pile_label}")
                             path_planner.plan_sort_brick_and_return_home(
                                 slot_pos,
                                 slot_yaw,
@@ -246,7 +286,7 @@ if __name__ == '__main__':
                             )
                             robot_state = "AT_HOME_CHECK_1_THEN_TELEPORT"
 
-                        # 3b. If GOOD on Check 1 -> Rotate gripper 180 deg to check bottom side!
+                        # 3b. If GOOD on Check 1 -> Rotate gripper 180 deg to check bottom side
                         else:
                             print("  -> [Pre-Grasp Check 1: GOOD] Rotating gripper 180 deg to check bottom side...")
                             path_planner.plan_rotate_gripper_180()
@@ -257,7 +297,7 @@ if __name__ == '__main__':
                         path_planner.plan_home_to_parking()
                         robot_state = "FINISHED_AT_PARKING"
 
-                # STEP 3 (After 180-deg rotation): Run Check 2, calculate pallet slot coordinates, and stack
+                # STEP 3 (After 180-deg rotation): Run Check 2 and route to Pallet or Reject Bin
                 elif robot_state == "CHECK_2_AND_SORT":
                     face2_rgb, _ = overview_camera_snapshot(data, renderer)
                     if weights_ready:
@@ -266,12 +306,14 @@ if __name__ == '__main__':
                         is_good = bool(side2_pass_cached)
 
                     slot_pos, slot_yaw, layer_num, slot_num = stacker.peek_next_slot(is_good=is_good)
-                    pile_name = "GOOD Pallet" if is_good else "DAMAGED Pallet"
-                    pile_label = f"{pile_name} (Layer {layer_num}, Slot #{slot_num})"
+                    if is_good:
+                        pile_label = f"GOOD Pallet (Layer {layer_num}, Slot #{slot_num})"
+                    else:
+                        pile_label = f"DAMAGED Reject Bin (Drop #{slot_num})"
 
                     print(
                         f"  -> [Check 2 (after 180° flip): {'GOOD' if is_good else 'DAMAGED'}] "
-                        f"-> Sorting to {pile_label}"
+                        f"-> Routing to {pile_label}"
                     )
                     path_planner.plan_sort_brick_and_return_home(
                         slot_pos,
