@@ -19,6 +19,9 @@ When it gets stuck, a marker over each remaining brick shows why it isn't grasp-
     red    = tilted past the limit        purple = fewer than --min_pixels visible from the overview camera
     blue   = closer than --base_clearance to the robot base (the arm folds into itself there): never grasped or toppled
 """
+
+# suggested: --target_radius 0.5 --max_tilt 80 --base_clearance 0.35
+
 import argparse
 import collections
 import contextlib
