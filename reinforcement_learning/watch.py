@@ -27,6 +27,7 @@ torch.backends.nnpack.set_flags(False)   # silences the "Could not initialize NN
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--stage", default="fixed", choices=[s.name for s in CURRICULUM])
+    parser.add_argument("--ramp_episodes", type=int, default=0)
     parser.add_argument("--model", default=None, help="model .zip (default: runs/<stage>/best_model.zip)")
     parser.add_argument("--episodes", type=int, default=10)
     parser.add_argument("--seed", type=int, default=12345)
@@ -38,6 +39,7 @@ def main():
     model_path = args.model or str(RUNS / stage.name / "best_model.zip")
     model = PPO.load(model_path, device="cpu")
     env = BrickGraspEnv(stage=stage, seed=args.seed)
+    env.ramp_episodes = args.ramp_episodes
     print(f"Model: {model_path}\nStage: {stage.name}, {'stochastic' if args.stochastic else 'deterministic'} actions\n")
 
     results = []
@@ -49,6 +51,8 @@ def main():
             while not done and viewer.is_running():
                 start = time.time()
                 action, _ = model.predict(obs, deterministic=not args.stochastic)
+                g = action[-1] # The gripper's hysteresis band narrowed a bit
+                action[-1] = -1.0 if g < -0.2 else 1.0 if g > 0.2 else (-1.0 if env.grip_closed else 1.0)
                 with viewer.lock():
                     obs, reward, terminated, truncated, info = env.step(action)
                 viewer.sync()
@@ -59,7 +63,7 @@ def main():
             if not viewer.is_running():
                 break
 
-            end = "diverged" if info["diverged"] else "out of bounds" if terminated else "time limit"
+            end = "diverged" if info["diverged"] else "success" if info["success"] else "botched" if info["botched_grasp"] else "out of bounds" if terminated else "time limit"
             print(f"Episode {episode + 1:2d}: reward {total:6.1f} | grasped {'yes' if ever_grasped else 'no ':3s} | "
                   f"{'damaged' if info['damaged'] else 'good':7s} brick | ended by {end}", flush=True)
             results.append((total, ever_grasped))
