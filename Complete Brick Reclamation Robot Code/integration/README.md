@@ -26,8 +26,17 @@ This folder puts all the project's parts together into one robot, in the team's 
 | Push that tips a standing brick over | `reinforcement_learning/clear_pile.py` (`push_over`) |
 | Arm paths, pallet stacking, reject bin | `yasser/` |
 
-This folder doesn't change any of that code; it calls it, and all the robot's decisions (which rules, when to push,
-retries, extra rounds) are made in `run_final.py`.
+`run_final.py` calls that code; the robot's task logic (where a brick may be picked, when to push, retries, the extra
+rounds, what to do after a failure) is in `run_final.py`, and perception (`perception/choose.py`) picks the brick
+using the rules `run_final.py` hands it. Two things to know if you compare with the original versions:
+- **Settings changed while it runs** (nothing written to the files): the path planner's joint stiffening is undone
+  (the grasping policy wasn't trained with it), it aims at the gripper's real pinch point instead of an estimate, it
+  uses the gripper's full-squeeze "closed" command (its own barely touched a 90 mm brick in physics), and its home pose
+  is recomputed; the shared pile position (`CONFIG.pile_center`) is set to 0.70 m from the robot's base.
+- **Files in this copy that were edited for the integration:** `reinforcement_learning/clear_pile.py` (the push is
+  now a separate function, `push_over()`, so it can be called from here; the motion itself is unchanged) and
+  `yasser/main_yasser.py`, `yasser/stacking.py`, `yasser/path.py` (smaller reject bin, bricks dropped side by side in
+  it, and a fix for swings to the bin that ran into the base joint's limit and released bricks short of their spot).
 
 ## How one attempt works
 
@@ -53,7 +62,7 @@ The robot repeats this until no brick it can pick is left:
 7. **Sort.** The path planner (`yasser/`) carries the brick from there to the next pallet slot (good) or a drop spot in the bin
    (damaged), releases it, and the arm goes back to the photo pose.
 
-A brick that fails 2 grasps has its spot given up. When nothing is left, two extra rounds run once per pile:
+A brick that fails 2 grasps has its spot given up (one the arm can't reach at all: straight away). When nothing is left, two extra rounds run once per pile:
 - **second chance:** forget the given-up spots and try again (their neighbours may be gone by now);
 - **last resort:** also try bricks whose pose is not trusted (standing ones are pushed, flat ones get 2 grasp tries).
 
@@ -83,10 +92,13 @@ Before the first photo, bricks the drop left out of the robot's reach are remove
 `perception/model_epoch6.pt`, `classification/wrist_best.pt`, `classification/spin_best.pt`.
 The grasping policy is already in the repo (`reinforcement_learning/results/model/`).
 
+Run everything from **this project's top folder** (the one containing `integration/`, `perception/`,
+`classification/`, ...; on GitHub that is `Complete Brick Reclamation Robot Code/`), not from the top of the repo.
+
 **Packages:** `pip install -r requirements.txt -r perception/requirements.txt -r classification/requirements.txt`, plus
 `joblib` (pose estimation on all CPU cores) and `matplotlib` (only for the demo's step-by-step window).
 
-**Run:** open the file in VS Code and press the run button, or from the repo's top folder:
+**Run:** open the file in VS Code and press the run button, or from that top folder:
 
 ```bash
 python -m integration.run_final    # the robot: piles + results files
@@ -110,7 +122,8 @@ saying what it does and why it has that value. Same pile number + same files + s
 ### Settings (top of `demo_final.py`)
 `PILE`, `BRICKS` (same as a `run_final.py` run = exactly the same results), `STEP_MODE` (`True`: a second window
 explains every step and waits for **N / Space / →**; `False`: runs straight through), `SPEED`, `WRIST_STOP` /
-`SPIN_STOP` (short pauses at the photo poses, display only), `SHOW_PANEL`, `SAFE_Z`.
+`SPIN_STOP` (short pauses at the photo poses, display only), `SHOW_PANEL`, `SAFE_Z` (height the animated arm
+swings across at), `SHORT_MOVE` (moves shorter than this go straight, without the lift).
 In the viewer: top left = what the robot is doing now; top right = numbers (bricks found, scores, decision, and the
 score so far: per pallet/bin how many right and wrong). `]` / `[` switch to the wrist or overview camera, `Esc` back to
 the free view. Closing the viewer stops the demo.
@@ -129,7 +142,7 @@ if it stops), and prints one line per attempt plus a summary at the end.
 | `fingers_clear` | was the open gripper's path clear in the depth image |
 | `pose_err_mm` | estimated vs true centre (referee) |
 | `wrist`, `spin` | damage scores (`skip` = the wrist already rejected it, so no spin check) |
-| `grasp` | `lifted`, `timeout`, `botched` (brick tipped without being grasped), `unreachable`, `topple_first` (pushed instead of grasped), `skipped_standing` (still standing after 2 pushes), `physics_reset` |
+| `grasp` | `lifted`, `timeout`, `botched` (brick tipped without being grasped), `unreachable`, `topple_first` (pushed instead of grasped), `skipped_standing` (still standing after 2 pushes), `diverged` / `physics_reset` (the simulation became unstable) |
 | `grasp_steps` | policy steps used (20 per second) |
 | `topple`, `push_short_cm`, `tilt_after`, `push_flipped` | push number (1 or 2), how far short of its planned end the push stopped, the brick's true tilt afterwards, whether the direction was flipped to keep the brick in reach |
 | `grasp_length_mm`, `grasp_depth_mm`, `grasp_swing_deg` | how the brick sat in the gripper during the spin check (referee) |
@@ -163,7 +176,7 @@ setting), about 28 minutes on the PC.
 | In the right place | 146 of 149 (98.0%) |
 | Damaged bricks caught | 66 of 66 (24 by the wrist check, 42 by the spin check) |
 | Good bricks wrongly rejected | 3 of 83 (3.6%; all by the spin check, scores just above the threshold) |
-| Grasps lifted | 149 of 161 (92.5%); with a clear gripper path 143 of 152 (94.1%) |
+| Grasps lifted | 149 of 161 (92.5%, counting 1 brick the arm couldn't reach); with a clear gripper path 143 of 152 (94.1%) |
 | Pushes | 50, of which 39 left the brick lying down |
 | Pose error (all attempts) | median 1.5 mm, 90% under 2.7 mm |
 | Knocked out / off the pallet / physics resets | 0 / 0 / 0 |
