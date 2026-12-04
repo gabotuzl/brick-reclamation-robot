@@ -1,0 +1,6 @@
+pile,bricks,attempts,sorted,on_correct_pallet,damaged_sorted,damaged_caught,good_sorted,good_rejected,placed_off_target,grasp_fails,skipped_standing,topples_first,physics_resets,topples,topples_tipped,wrong_brick_picked,left_in_pile,out_of_reach_at_start,near_base,knocked_out,knocked_off_pallet,pushes_flipped,flipped_bricks_sorted,skipped_spots,sorted_in_second_chance,sorted_in_last_resort,sorted_beyond_55cm,sim_s_per_sorted_brick,wall_min
+3011,29,43,29,28,12,12,17,1,0,4,0,10,0,10,8,0,0,1,0,0,0,1,1,0,0,0,0,14.2,6.1
+3012,30,39,30,29,12,12,18,1,0,0,0,9,0,9,7,0,0,0,0,0,0,0,0,0,0,0,0,13.5,4.8
+3013,30,44,30,30,15,15,15,0,0,5,1,8,0,8,7,0,0,0,0,0,0,0,0,0,0,0,1,14.2,5.5
+3014,30,39,30,30,13,13,17,0,0,0,0,9,0,9,7,0,0,0,0,0,0,2,2,0,0,0,0,13.4,5.1
+3015,30,47,30,29,14,14,16,1,0,3,0,14,0,14,10,0,0,0,0,0,0,1,1,0,0,0,0,15.1,6.3
