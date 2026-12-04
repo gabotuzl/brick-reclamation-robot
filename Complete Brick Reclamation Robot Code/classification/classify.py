@@ -50,6 +50,8 @@ def _crop(rgb, cam):
     rgb = np.asarray(rgb)
     if rgb.ndim != 3 or rgb.shape[:2] != IMAGE_SHAPE or rgb.shape[2] not in (3, 4):
         raise ValueError(f"{cam} image must be 480 x 640 x 3 (RGB) or x 4 (RGBA), got {rgb.shape}")
+    if rgb.dtype != np.uint8:      # e.g. a 0-1 float image would be scored silently wrong
+        raise ValueError(f"{cam} image must be uint8 (0-255), as MuJoCo's Renderer returns, got {rgb.dtype}")
     left, top, w, h = CROPS[cam]
     return rgb[top:top + h, left:left + w, :3]
 

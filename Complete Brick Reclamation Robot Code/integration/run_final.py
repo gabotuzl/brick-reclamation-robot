@@ -30,10 +30,15 @@ A brick that fails 2 grasps has its spot given up. When nothing is left, two ext
 
 Simplifications (say so in the report): the arm is placed directly (teleported) into the wrist-photo pose, the
 pre-grasp pose, the push start and the 12 spin views, as in each model's training data; the spin photos use the
-brick exactly where the real grasp left it, then the physics state is restored. Everything that touches a brick
-(grasp, lift, carry, place, push) is real physics. The "referee" values in the results (truth, pose error, where a
-brick ended up) come from the simulator and are only used for scoring, never for the robot's decisions, except
-that the early grasp stop reads the env's own tipped-brick flag (simulator truth, as in Gabriel's env).
+brick exactly where the real grasp left it, then the pile is restored but the arm stays at the spin pose holding the
+brick (teleported there from the 5 cm lift) and the carry starts from there. After a failed grasp or a push the arm is
+placed directly back in the photo pose. Everything else that touches a brick (grasp, lift, carry, place, push) is
+real physics. The "referee" values in the results (truth, pose error, where a brick ended up) come from the simulator
+and are only used for scoring, never for the robot's decisions, except: the early grasp stop reads the env's own
+tipped-brick flag (simulator truth, as in Gabriel's env), and held_brick() reads the simulator's contacts to confirm
+a lift, to know which brick to spin and carry, and to skip the sort if the brick fell during the carry.
+Known limitation: if the gripper lifts a different brick than the one chosen, it is sorted using the chosen brick's
+wrist score (0 times in the final run).
 
 Nobody's files are changed at runtime: Gabriel's env builds the scene exactly as in training, with the pallet, the
 bin and test-split bricks (never seen by the classifiers) swapped in at build time.

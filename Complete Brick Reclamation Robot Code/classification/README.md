@@ -95,7 +95,8 @@ Working code for both: `wrist_photo()` in `generate_data.py`, and `spin_rgbs()` 
 | `decide(wrist, spin=None)` | the results above | `"reject"` or `"keep"` |
 
 - Photos are what MuJoCo's `Renderer(model, height=480, width=640).render()` returns. Any other size is refused with an error.
-- Each check looks at a fixed region of the photo where the brick always is (wrist: x 210–434, y 73–393; spin: x 160–480, y 122–314).
+- Photos must be uint8 (0–255), as the renderer returns them; a float image (e.g. 0–1) is refused with an error.
+- Each check looks at a fixed region of the photo where the brick always is (wrist: x 210–434, y 73–393; spin: x 160–480, y 109–365).
 - `"damaged"` = score at or above the threshold. The spin score is the mean of the 2 highest of the 12 view scores.
 - `decide()` raises an error if the wrist passed the brick and no spin result is given.
 - Speed: ~0.3 s per brick for both checks on a 6-thread CPU (13 photos).
@@ -107,26 +108,27 @@ Working code for both: `wrist_photo()` in `generate_data.py`, and `spin_rgbs()` 
 | wrist threshold | 0.685 | rejects 1% of good bricks (validation bricks, v3) |
 | spin threshold | 0.388 | rejects 4% of good bricks (validation bricks, v3), 12 views, mean of top 2 |
 
-The thresholds were picked on validation bricks, never on test bricks. A tighter 2% spin budget gives fewer good bricks rejected (2.5% vs 5.6% on test) but catches slightly fewer damaged ones (94.8% vs 95.9%). We kept 4% because a damaged brick in a wall is worse than a good brick wasted.
+The thresholds were picked on validation bricks, never on test bricks (exact values in Drive `classification/v3/thresholds.json`: 0.684647 / 0.388271, spin combine rule "top2"). A tighter 1% spin budget gives fewer good bricks rejected (4.4% vs 6.9% on test) but catches slightly fewer damaged ones (95.9% vs 96.5%). We kept 4% because a damaged brick in a wall is worse than a good brick wasted.
 
 ---
 
 ## 3. How well it works (simulation, test bricks never used in training or tuning)
 
-941 test bricks (459 damaged, 482 good), each through both checks:
+Version 3 models. 941 test bricks (461 damaged, 480 good), each through both checks:
 
 | | damaged bricks caught | good bricks rejected |
 |---|---|---|
-| **wrist + spin (the system)** | **95.9%** (440 / 459) | **5.6%** (27 / 482) |
-| wrist only | 35.3% | 1.2% |
-| spin only | 81.9% | 4.4% |
-| best possible (damage visible to either camera at all) | 96.3% | – |
+| **wrist + spin (the system)** | **96.5%** (445 / 461, CI 94–98%) | **6.9%** (33 / 480) |
+| wrist only | 35.6% (164 / 461) | 1.2% (6 / 480) |
+| spin only | 82.9% (382 / 461) | 5.6% (27 / 480) |
+| best possible (damage visible to either camera at all) | 97.6% (450 / 461) | – |
 
-- Overall 95.1% of bricks sorted correctly. The wrist check rejects 17.9% of bricks on its own, so they are never spun.
-- The system is within 0.4 points of the ceiling: almost every damaged brick it misses has damage too small or hidden for either camera to see.
-- By defect type (damaged caught): broken end 100%, chip 100%, crack 94.1%, spall 91.5%.
-- Per photo: wrist AUC 0.946, spin AUC 0.987.
-- 4 spin views did about as well as 12 on test, but 1–2 points worse on validation; the difference isn't statistically significant (McNemar p 0.12–0.47), so we kept 12.
+> **Which bricks these numbers cover.** The test piles had 1,000 test bricks; 59 of them (5.9%) are left out above because the target brick was mostly hidden in its wrist photo (fewer than 5,000 visible pixels; a typical photo shows ~40,000), so the numbers are for the 941 bricks the wrist camera saw clearly. On the robot those hidden bricks are still classified, and they are probably harder, so expect real-world numbers to be somewhat worse than the table.
+
+- Overall 94.8% of the 941 bricks sorted correctly (892 / 941). The wrist check rejects 18.1% of bricks on its own, so they are never spun.
+- The system is 1.1 points below the ceiling: most damaged bricks it misses have damage too small or hidden for either camera to see.
+- Per photo: wrist AUC 0.947, spin AUC 0.973.
+- 4 spin views did about as well as 12 on test (96.5% caught, 7.1% good rejected, vs 96.5% / 6.9%); we kept 12.
 
 ---
 
@@ -140,14 +142,14 @@ python classification/generate_data.py --jobs 6      # fewer parallel jobs
 python classification/generate_data.py --piles 2 --no-zip   # quick test
 ```
 
-(or open it in IDLE and press F5). It writes `classification_data/` next to the repo folder with `wrist/` and `spin/` (images + labels) and `wrist.zip` / `spin.zip`. It's safe to stop and rerun (finished piles are skipped), and seeded (same pile number = same pile).
+(or open it in IDLE and press F5). It writes `classification_data_v3/` next to the repo folder (the version is `VERSION` at the top of the file) with `wrist/` and `spin/` (images + labels) and `wrist.zip` / `spin.zip`. It's safe to stop and rerun (finished piles are skipped), and seeded (same pile number = same pile).
 
 - Piles are dropped with the arm parked, then 5 of the 15 most visible flat bricks are photographed by the wrist and spun, exactly as the robot would.
 - 1,000 train piles (train + val bricks), 80 val piles, 200 test piles. Bricks are split by library brick (`split.json`: 70/15/15, stratified by defect type), so no test brick shape is seen in training.
 - Label "damage visible" = at least 20 pixels of the brick's defect visible in that photo (from the simulator).
 - Uses Gabriel's sim code without changing it (`sim/`, `data_collection/`). The spin tilt is `SPIN_TILT = 70` at the top of the file.
 
-**4.2 Train and evaluate: `train_models.py`** (Google Colab, GPU runtime, ~20 min). Upload `wrist.zip`, `spin.zip`, `split.json`, `brick_index.json` (a copy of `assets/bricks/index.json`) and `classify.py` to Drive `MIE1075 Project/classification/`, paste the whole file into one Colab cell and run it. It does four steps in order:
+**4.2 Train and evaluate: `train_models.py`** (Google Colab, GPU runtime, ~20 min). Upload `split.json`, `brick_index.json` (a copy of `assets/bricks/index.json`) and `classify.py` to Drive `MIE1075 Project/classification/`, and `wrist.zip` / `spin.zip` to the version's subfolder (`classification/v3/`, set by `DATA` at the top of the file; all outputs go there too). Paste the whole file into one Colab cell and run it. It does four steps in order:
 
 | step | what | time (T4) |
 |---|---|---|
@@ -158,7 +160,7 @@ python classification/generate_data.py --piles 2 --no-zip   # quick test
 
 `STEPS` at the top chooses which steps run (e.g. `["evaluate", "check"]` reuses saved models). The thresholds' budgets (`FR_WRIST`, `FR_SPIN`) and the training settings are also at the top. `split.json` was made once (by library brick, 70/15/15, stratified by defect type, seed 1075): don't remake it, or old and new results can't be compared.
 
-After retraining, copy the new thresholds printed by step 3 (and the crops from `crops.json` if they changed) into `classify.py`, upload it again and rerun step 4. Last check (Nov 18): exact thresholds 0.704996 / 0.307101 (rounding changes 0 test decisions), the package gives the same 440/459 and 27/482, and its scores on real test photos are within 0.002 of step 2's.
+After retraining, copy the new thresholds printed by step 3 (and the crops from `crops.json` if they changed) into `classify.py`, upload it again and rerun step 4. Version 3 exact thresholds (Nov 29, `classification/v3/thresholds.json`): 0.684647 / 0.388271, rounded to 0.685 / 0.388 in `classify.py`.
 
 ---
 
@@ -166,7 +168,8 @@ After retraining, copy the new thresholds printed by step 3 (and the crops from 
 
 - Simulation only. Real damage, lighting and camera noise will look different; the models would need real photos to fine-tune.
 - The spin check needs the exact 70° / 12-view pose above.
-- Damage that is too small, or sits where neither camera looks (e.g. under the fingers), can't be caught: that's the 3.7% of damaged bricks above the ceiling.
+- Damage that is too small, or sits where neither camera looks (e.g. under the fingers), can't be caught: that's the 2.4% of damaged bricks above the ceiling.
+- The test numbers leave out the 5.9% of test bricks that were mostly hidden in their wrist photo (see section 3).
 
 ## 6. Files
 

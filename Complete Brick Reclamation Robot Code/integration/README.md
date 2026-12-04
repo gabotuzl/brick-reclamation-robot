@@ -62,11 +62,18 @@ Before the first photo, bricks the drop left out of the robot's reach are remove
 ### Simplifications (say so in the report)
 - The arm is **placed directly** (teleported) into the wrist-photo pose, the pre-grasp pose, the push start pose and
   the 12 spin views, as in each model's training data. For the spin photos the brick sits exactly where the real grasp
-  left it; the physics state is restored afterwards. **Everything that touches a brick (grasp, lift, carry, place,
-  push) is real physics.**
+  left it; the pile is restored afterwards, but the arm stays at the spin pose holding the brick as the grasp left it
+  (also teleported: from the 5 cm lift to the spin pose), and the carry to the pallet / bin starts from there. After a
+  failed grasp or a push, the arm is also placed directly back in the photo pose. **Everything else that touches a
+  brick (grasp, lift, carry, place, push) is real physics.**
 - The **"referee"** values in the results (whether a brick is truly damaged, pose error, where a brick ended up) come
-  from the simulator. They are only used for scoring, never for the robot's decisions, except the early grasp stop,
-  which reads the grasping environment's own "brick tipped over" flag (as that environment does in training).
+  from the simulator. They are only used for scoring, never for the robot's decisions, with two exceptions: the early
+  grasp stop, which reads the grasping environment's own "brick tipped over" flag (as that environment does in
+  training), and the "is a brick held" check, which reads the simulator's contacts (both finger pads on a brick) to
+  confirm a lift, to know which brick to spin and carry, and to skip the sort if the brick fell during the carry. A
+  real robot would use the gripper's width / force for this; in the final run every lift was confirmed.
+- Known limitation: the wrist check scores the brick perception chose. If the gripper lifted a different brick, that
+  brick would be sorted using the chosen brick's wrist score (never happened in the final run: 0 wrong bricks picked).
 - Pickable bricks come from the test split of the brick library only (shapes the damage classifiers never saw).
 - `demo_final.py` animates the teleported moves on screen; the robot underneath is exactly `run_final.py`.
 
@@ -154,7 +161,7 @@ setting), about 28 minutes on the PC.
 |---|---|
 | Bricks sorted | 149 of 149 (1 of the 150 dropped landed out of reach and was removed) |
 | In the right place | 146 of 149 (98.0%) |
-| Damaged bricks caught | 66 of 66 (25 by the wrist check, 41 by the spin check) |
+| Damaged bricks caught | 66 of 66 (24 by the wrist check, 42 by the spin check) |
 | Good bricks wrongly rejected | 3 of 83 (3.6%; all by the spin check, scores just above the threshold) |
 | Grasps lifted | 149 of 161 (92.5%); with a clear gripper path 143 of 152 (94.1%) |
 | Pushes | 50, of which 39 left the brick lying down |
