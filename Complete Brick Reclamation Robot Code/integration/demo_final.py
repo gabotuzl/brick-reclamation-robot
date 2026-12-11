@@ -34,6 +34,7 @@ WRIST_STOP = 0.5       # s: the arm stops at the wrist-photo pose, as a real rob
 SPIN_STOP = 0.2        # s: the same stop at each of the 12 spin views (settle + photo; spin check ~0.3 s for all 12)
 SHOW_PANEL = True      # numbers panel in the viewer (top right)
 SAFE_Z = 0.45          # m: height of the gripper when an animated move swings across, above the pile and the stacks
+SHORT_MOVE = 0.10      # m: shorter animated moves (e.g. wrist-photo pose -> pre-grasp pose, 3 cm) go straight there
 # ------------------------------------------------------------------
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -361,13 +362,16 @@ def _pinch_at(env, q):
     return s.site_xpos[env.pinch_id].copy(), s.site_xmat[env.pinch_id].reshape(3, 3).copy()
 
 
+FULL_TURN_JOINTS = (0, 1, 3, 4, 5)                # UR10e joints with a +-2 pi range (the elbow, 2, has +-pi)
+
+
 def _leg_time(qa, qb, speed=1.2):
     return float(np.clip(np.abs(np.asarray(qb) - np.asarray(qa)).max() / speed, 0.4, 3.0))
 
 
 def glide(env, q_to, held=None):
     """Animate the arm from where the viewer shows it to joint angles q_to: straight up out of the pile, across at
-    SAFE_Z, then straight down (display only)."""
+    SAFE_Z, then straight down; a move shorter than SHORT_MOVE goes straight there (display only)."""
     v = VIEW["v"]
     if v is None:
         return
@@ -375,11 +379,18 @@ def glide(env, q_to, held=None):
     p0, R0 = _pinch_at(env, q_from)
     p1, R1 = _pinch_at(env, q_to)
     pts = [q_from]
-    if p0[2] < SAFE_Z - 0.02:
+    short = np.linalg.norm(p1 - p0) < SHORT_MOVE
+    if not short and p0[2] < SAFE_Z - 0.02:
         pts.append(R.solve_ik(env.model, q_from, np.array([p0[0], p0[1], SAFE_Z]), R0, site="gripper/pinch"))
-    if p1[2] < SAFE_Z - 0.02:
+    if not short and p1[2] < SAFE_Z - 0.02:
         pts.append(R.solve_ik(env.model, q_to, np.array([p1[0], p1[1], SAFE_Z]), R1, site="gripper/pinch"))
     pts.append(np.asarray(q_to, float))
+    for i in range(1, len(pts)):                 # each joint turns the short way: a full turn (2 pi) looks the same, so
+        pts[i] = np.array(pts[i], float)         # skip it (all joints but the elbow can turn more than a full circle)
+        for j in FULL_TURN_JOINTS:
+            pts[i][j] += 2 * np.pi * np.round((pts[i - 1][j] - pts[i][j]) / (2 * np.pi))
+    if np.abs(pts[-1] - pts[0]).max() < 1e-3:    # already there: nothing to show
+        return
     v.animate_arm(env.joint_angle_slices, pts, [_leg_time(a, b) for a, b in zip(pts[:-1], pts[1:])], held=held)
 
 
@@ -734,6 +745,7 @@ def main():
     INFO["attempt"] = 1
     print(f"\n=== DEMO: pile {PILE}, {BRICKS} bricks, {SPEED}x real time, step mode {'on' if STEP_MODE else 'off'} ===")
     rows, s = R.run_pile(PILE, models, BRICKS, log=log, on_row=on_row)
+    INFO["attempt"] = s["attempts"]                       # on_row shows the next attempt's number; the pile is done
     left = s["left_in_pile"]
     # final score from main.py's own pile summary (each brick counted once, still in place at the end)
     TOTALS.update(pallet_right=s["good_sorted"] - s["good_rejected"], pallet_wrong=s["damaged_sorted"] - s["damaged_caught"],
