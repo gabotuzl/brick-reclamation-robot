@@ -1,6 +1,28 @@
-mujoco
+# Everything the project needs (tested with Python 3.12). Install with: pip install -r requirements.txt
+
+# Simulator
+mujoco>=3.2,<4           # physics, rendering, scene building (MjSpec); tested with 3.16
 numpy
-pillow
-gymnasium
-stable-baselines3
-tensorboard
+scipy                    # pose estimation (box fitting) and the gripper clear-path check
+pillow                   # saving and reading images
+
+# Deep learning: segmentation (Mask R-CNN), damage classifiers (ResNet-18), RL policy networks
+torch>=2.0
+torchvision>=0.15
+
+# Reinforcement learning (grasping policy)
+gymnasium>=1.0
+stable-baselines3>=2.0
+tensorboard              # training logs; also read by reinforcement_learning/results/plot_results.py
+
+# Speed and plots
+joblib                   # pose estimation on all CPU cores
+matplotlib               # the demo's step-by-step window and the RL figures
+
+# Brick generation (make_bricks.py; only needed to regenerate assets/bricks/)
+trimesh
+manifold3d
+
+# Classifier training and evaluation (classification/train_models.py, written for Google Colab)
+pandas
+scikit-learn

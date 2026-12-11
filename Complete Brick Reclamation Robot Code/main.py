@@ -2,8 +2,7 @@
 The whole robot, end to end, in the team's MuJoCo simulator: clear a pile of bricks, sorting good bricks onto a
 pallet and damaged bricks into a reject bin.
 
-How to run: open this file in VS Code and press the run button (or `python -m integration.run_final` from the
-repo's top folder). Change RUN SETTINGS below first.
+How to run: open this file in VS Code and press the run button (or `python main.py` from the repo's top folder). Change RUN SETTINGS below first.
 Needs, from the team Drive: perception/model_epoch6.pt, classification/wrist_best.pt, classification/spin_best.pt.
 Gabriel's grasping policy is in the repo. On Linux without a screen: MUJOCO_GL=egl.
 
@@ -50,7 +49,7 @@ import torch, torchvision  # noqa: F401  (import before mujoco: on some Linux se
 import numpy as np
 import mujoco
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.abspath(__file__))   # the repo's top folder (this file lives there)
 sys.path.insert(0, ROOT)
 os.chdir(ROOT)                                     # config.py's asset paths are relative to the repo folder
 
@@ -73,7 +72,7 @@ from integration.scene import (build_env, step_sim, remove_bricks, park_arm, fin
 PILES = 5                   # how many piles (about 6 min each on the PC with 30 bricks)
 FIRST_SEED = 3011           # piles used: FIRST_SEED, FIRST_SEED + 1, ... (same number = same pile)
 BRICKS = 30                 # bricks per pile
-VIEW = False                # True: watch it in the MuJoCo viewer (real time)
+VIEW = True                # True: watch it in the MuJoCo viewer (real time)
 OUT_FOLDER = "results_final_30"   # results go to integration/<OUT_FOLDER>/; an existing folder is overwritten
 
 # ================================================================== robot settings

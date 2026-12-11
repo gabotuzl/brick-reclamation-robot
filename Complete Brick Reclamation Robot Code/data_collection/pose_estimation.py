@@ -1,10 +1,11 @@
+import os
 import mujoco
 import time
 import numpy as np
 from PIL import Image
 
 from sim.viewer import run_viewer
-from sim.objects import add_bricks, drop_brick, add_camera, add_gripper, look_at
+from sim.objects import add_bricks, drop_brick, add_camera, add_gripper, look_at, build_pile
 from sim.camera import overview_camera_snapshot, brick_labels_pose_estimator
 from config import CONFIG
 
@@ -60,6 +61,9 @@ if __name__ == '__main__':
     cam_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_CAMERA, "overview")
     
     
+    for sub in ("overview_camera", "depth", "brick_labels"):
+        os.makedirs(f"data/pose_estimation/{sub}", exist_ok=True)
+
     for episode in range(N_EPISODES):
         mujoco.mj_resetData(model, data)        # bricks back to their parked spots, time = 0
         data.ctrl[model.actuator("gripper/fingers_actuator").id] = 0.105     # reset zeroes ctrl: open the 2FG14 fully (opening in metres)

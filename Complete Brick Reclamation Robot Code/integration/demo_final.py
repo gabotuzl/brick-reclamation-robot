@@ -1,11 +1,11 @@
 """
-DEMO: the final robot (run_final.py) in the MuJoCo viewer, with a step-by-step walkthrough of what it is thinking.
+DEMO: the final robot (main.py) in the MuJoCo viewer, with a step-by-step walkthrough of what it is thinking.
 
     Open this file in VS Code and press the run button. Settings are in DEMO SETTINGS below.
     Closing the viewer window stops the demo.
 
-This runs run_final.py's own pile, unchanged, so a pile gives EXACTLY the same attempts, scores and sorting as
-run_final.py (same pile number and brick count = same results). Everything the demo adds is display only.
+This runs main.py's own pile, unchanged, so a pile gives EXACTLY the same attempts, scores and sorting as
+main.py (same pile number and brick count = same results). Everything the demo adds is display only.
 
 Two ways to run it (STEP_MODE):
   True   - step by step, for presenting. A second window, "What the robot is thinking", explains every step: what
@@ -14,7 +14,7 @@ Two ways to run it (STEP_MODE):
            robot waits until you press N, Space or the right arrow (in either window), then does that next step.
   False  - runs straight through, no second window.
 In both modes the MuJoCo viewer shows a status line (top left) and a numbers panel (top right).
-Arm moves: run_final.py places the arm instantly in a few poses (as each model's training data did); here those moves
+Arm moves: main.py places the arm instantly in a few poses (as each model's training data did); here those moves
 are animated on screen (up out of the pile, across, down). Grasping, lifting, carrying, placing and pushing are shown
 as they really happen.
 To look through the scene's cameras (wrist camera, overview camera), use the viewer's own controls: ] and [ cycle
@@ -24,7 +24,7 @@ No result files are written. The walkthrough window needs matplotlib (pip instal
 import os, sys, textwrap, time
 
 # ------------------------------------------------------------------ DEMO SETTINGS: change these, then press the run button
-PILE = 3001            # which pile (same number = same pile; same PILE/BRICKS as a run_final.py run = same results)
+PILE = 3001            # which pile (same number = same pile; same PILE/BRICKS as a main.py run = same results)
 BRICKS = 15            # bricks in the pile (30 = the full product pile)
 STEP_MODE = False      # True: step by step with the walkthrough window (press N / Space / right arrow)
                        # False: runs straight through, viewer only
@@ -38,7 +38,7 @@ SAFE_Z = 0.45          # m: height of the gripper when an animated move swings a
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-import integration.run_final as R                # run_final's code and settings (its main() is not run)
+import main as R                                 # main.py's code and settings (its main() is not run)
 import numpy as np
 import mujoco
 import mujoco.viewer
@@ -147,7 +147,7 @@ class DemoViewer:
         self.t_sim, self.t_wall = self.real.time, time.time()
 
     def sync(self):
-        """Called by run_final while the real simulation runs: show it at real-time speed."""
+        """Called by main.py while the real simulation runs: show it at real-time speed."""
         t, now = self.real.time, time.time()
         if t < self.t_sim:                       # physics reset (clock back to 0)
             self.t_sim, self.t_wall = t, now
@@ -192,7 +192,7 @@ def launch_demo(model, data, **kw):
     return v
 
 
-mujoco.viewer.launch_passive = launch_demo      # run_final's run_pile() opens the viewer through this
+mujoco.viewer.launch_passive = launch_demo      # main.py's run_pile() opens the viewer through this
 
 
 def on_key(keycode):
@@ -383,7 +383,7 @@ def glide(env, q_to, held=None):
     v.animate_arm(env.joint_angle_slices, pts, [_leg_time(a, b) for a, b in zip(pts[:-1], pts[1:])], held=held)
 
 
-# ------------------------------------------------------------------ run_final's steps, with the walkthrough added
+# ------------------------------------------------------------------ main.py's steps, with the walkthrough added
 RF = dict(park=R.park_arm, wrist=R.wrist_photo, start=R.start_episode, spin=R.spin_photos, push=R.push_over,
           photo=R.scene.overview_photo, find=R.find_bricks, choose=R.choose_target, cwrist=R.classify_wrist,
           cspin=R.classify_spin, decide=R.decide, grasp=R.grasp, topple=R.topple, carry=R.carry_and_place,
@@ -420,9 +420,9 @@ def find_bricks(env, seg_model, *a, **k):
 def choose_target(bricks, scene_pts, allowed=None, avoid=(), avoid_radius=0.05, untrusted=False):
     target, clear = RF["choose"](bricks, scene_pts, allowed=allowed, avoid=avoid, avoid_radius=avoid_radius,
                                  untrusted=untrusted)
-    CTX["skips"], CTX["n_skips"] = avoid, len(avoid)                  # run_final's list of given-up spots
+    CTX["skips"], CTX["n_skips"] = avoid, len(avoid)                  # main.py's list of given-up spots
     if target is None:
-        return target, clear                                          # run_final moves on (extra round or done)
+        return target, clear                                          # main.py moves on (extra round or done)
     kinds = {}
     for b in bricks:
         if not (allowed is None or allowed(b["pos"])) or any(np.linalg.norm(b["pos"] - s) <= avoid_radius for s in avoid):
@@ -447,7 +447,7 @@ def choose_target(bricks, scene_pts, allowed=None, avoid=(), avoid_radius=0.05, 
     else:
         why = ("Why this brick: no trusted brick has a clear gripper path, so perception takes the highest trusted "
                "brick anyway (the fingers may touch a neighbour).")
-    rec = R.same_pushed_brick(CTX["pushed"], target)                   # exactly the check run_final makes next
+    rec = R.same_pushed_brick(CTX["pushed"], target)                   # exactly the check main.py makes next
     pushes = rec[1] if rec else 0
     if round(tilt, 1) > R.PUSH_TILT and pushes < R.MAX_PUSHES:
         nxt = [f"Next: push it over (push {pushes + 1} of {R.MAX_PUSHES}).",
@@ -470,7 +470,7 @@ def choose_target(bricks, scene_pts, allowed=None, avoid=(), avoid_radius=0.05, 
 
 
 def note_push(pushed, rec, target, pushes):
-    CTX["pushed"] = pushed                                            # run_final's push records (read only)
+    CTX["pushed"] = pushed                                            # main.py's push records (read only)
     return RF["note"](pushed, rec, target, pushes)
 
 
@@ -483,11 +483,11 @@ def topple(env, target, push):
 
 
 def push_over(env, *a, **k):
-    """The push (push_over in reinforcement_learning/clear_pile.py), as run_final calls it; the direction is explained
+    """The push (push_over in reinforcement_learning/clear_pile.py), as main.py calls it; the direction is explained
     and the move to the start animated."""
     first_dir = {}
 
-    def choose_dir(c, d):                                             # run_final's safe-direction check, recorded
+    def choose_dir(c, d):                                             # main.py's safe-direction check, recorded
         first_dir["d"] = d
         out = k["choose_dir"](c, d)
         first_dir["flipped"] = bool(out @ d < 0)
@@ -527,7 +527,7 @@ def park_arm(env, settle=0.5):
 
 def wrist_photo(env, target):
     status("Wrist camera photo", "arm moves over the chosen brick")
-    out = RF["wrist"](env, target)                                    # run_final places the arm and takes the photo
+    out = RF["wrist"](env, target)                                    # main.py places the arm and takes the photo
     glide(env, env.data.qpos[env.joint_angle_slices].copy())          # show the move there
     status("Wrist camera photo", "arm settles, photo, damage check")
     robot_stop(WRIST_STOP)
@@ -552,7 +552,7 @@ def classify_wrist(models, rgb):
 
 
 def start_episode(env, target, true_id):
-    out = RF["start"](env, target, true_id)                           # run_final places the arm at the pre-grasp pose
+    out = RF["start"](env, target, true_id)                           # main.py places the arm at the pre-grasp pose
     if out[1] <= 0.005:                                               # reachable: show the move there
         status("Moving to the pre-grasp pose", "18 cm out from the brick, along its face")
         glide(env, env.data.qpos[env.joint_angle_slices].copy())
@@ -590,11 +590,11 @@ def grasp(env, policy, target, true_id):
 def spin_photos(env, brick, q_present, rng):
     used = []
 
-    class Rec:                                                        # run_final draws the start angle once: remember it
+    class Rec:                                                        # main.py draws the start angle once: remember it
         def uniform(self, a, b):
             used.append(rng.uniform(a, b))
             return used[-1]
-    out = RF["spin"](env, brick, q_present, Rec())                    # run_final's spin photos (physics restored)
+    out = RF["spin"](env, brick, q_present, Rec())                    # main.py's spin photos (physics restored)
     v = VIEW["v"]
     if v is None:
         return out
@@ -608,7 +608,7 @@ def spin_photos(env, brick, q_present, rng):
     views = []
     for k in range(R.N_VIEWS):
         q = np.array(q_present, float)
-        q[5] += np.radians(used[0] + 30 * k)                          # the same 12 views as run_final's photos
+        q[5] += np.radians(used[0] + 30 * k)                          # the same 12 views as main.py's photos
         views.append(q)
     pts, secs = [np.array(q_present, float), views[0]], [0.5]
     for k in range(1, R.N_VIEWS):
@@ -657,7 +657,7 @@ def carry_and_place(env, planner, stacker, brick, keep=True):
 
 
 def on_row(row):
-    """After every attempt (run_final's result row): totals, and what happened to the spot."""
+    """After every attempt (main.py's result row): totals, and what happened to the spot."""
     INFO["attempt"] = row["attempt"] + 1
     if row["placed"] in ("good", "damaged"):
         where = "pallet" if row["placed"] == "good" else "bin"
@@ -712,7 +712,7 @@ R.carry_and_place, R.remove_bricks = carry_and_place, remove_bricks
 
 
 def main():
-    R.CONFIG.pile_center[0] = R.PILE_CENTER               # as run_final's main() does
+    R.CONFIG.pile_center[0] = R.PILE_CENTER               # as main.py's main() does
     try:
         import joblib  # noqa: F401
         R.POSE_JOBS = -1
@@ -735,7 +735,7 @@ def main():
     print(f"\n=== DEMO: pile {PILE}, {BRICKS} bricks, {SPEED}x real time, step mode {'on' if STEP_MODE else 'off'} ===")
     rows, s = R.run_pile(PILE, models, BRICKS, log=log, on_row=on_row)
     left = s["left_in_pile"]
-    # final score from run_final's own pile summary (each brick counted once, still in place at the end)
+    # final score from main.py's own pile summary (each brick counted once, still in place at the end)
     TOTALS.update(pallet_right=s["good_sorted"] - s["good_rejected"], pallet_wrong=s["damaged_sorted"] - s["damaged_caught"],
                   bin_right=s["damaged_caught"], bin_wrong=s["good_rejected"])
     explain("Pile finished", [

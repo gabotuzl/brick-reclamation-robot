@@ -1,10 +1,10 @@
 """
-The simulated scene for the integrated robot (integration/run_final.py): building it, stepping it, the arm's photo
+The simulated scene for the integrated robot (main.py): building it, stepping it, the arm's photo
 pose, and the overview photo handed to perception.
 
 Built on Gabriel's grasping env (reinforcement_learning/env.py), exactly as the policy was trained, plus Yasser's good
 pallet and reject bin and test-split bricks only. Only fixed values live here (photo pose, gripper commands,
-pallet/bin layout); everything you tune is at the top of run_final.py.
+pallet/bin layout); everything you tune is at the top of main.py.
 """
 import json, os
 
@@ -35,7 +35,7 @@ STACK = dict(good_origin=(-0.764, 0.372, PALLET_HEIGHT),                 # 2 col
              bin_center=BIN_CENTER, bin_size=BIN_SIZE,
              brick_dim=(0.190, 0.090, 0.050), finger_clearance_gap=0.038, n_rows=3, n_cols=2)
 
-VIEWER = None                                       # the MuJoCo viewer, if one is open (run_final sets it)
+VIEWER = None                                       # the MuJoCo viewer, if one is open (main.py sets it)
 
 
 # ================================================================== building and stepping

@@ -13,7 +13,7 @@ Run from the repo root:
 Close the viewer window to stop.
 
 Dec 3 (Amir): the push manoeuvre is now the module-level function push_over(), so the integrated robot
-(integration/run_final.py) uses this same code, aimed from its pose estimate instead of the simulator's truth.
+(main.py) uses this same code, aimed from its pose estimate instead of the simulator's truth.
 Moved out of main() unchanged; this demo behaves exactly as before.
 
 When it gets stuck, a marker over each remaining brick shows why it isn't grasp-ready:
@@ -62,7 +62,7 @@ def push_over(env, centre, axes, half_sizes, push, settle, control_step, lock=co
     axis (10 cm/s), so it tips onto a big face; then lift 15 cm. Alone, a standing brick always tips; in the pile a
     neighbour can stop it, so a 2nd push of the same brick goes from the other side.
       centre, axes (3x3, columns = the brick's axes), half_sizes: where the brick is. This demo passes the
-        simulator's true values; the integrated robot (integration/run_final.py) passes its pose estimate.
+        simulator's true values; the integrated robot (main.py) passes its pose estimate.
       push: 1 = first push (away from the pile centre), 2 = second push (towards it)
       settle(seconds): run the simulation with the current controls; control_step(): one control step
       lock: viewer lock, if a viewer is open; stop(): True = abort the motion (e.g. the physics blew up)

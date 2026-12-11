@@ -222,7 +222,10 @@ __marimo__/
 # results
 data/
 test_output/
-runs/
+# runs/: keep only the TensorBoard logs; checkpoints and models stay out (the final model is in reinforcement_learning/results/model/)
+runs/**
+!runs/**/
+!runs/**/events.out.tfevents*
 
 # trained models (too big for GitHub; on the team Drive)
 *.pt

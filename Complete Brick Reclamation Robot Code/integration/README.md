@@ -8,9 +8,9 @@ This folder puts all the project's parts together into one robot, in the team's 
 
 | File / folder | What it is |
 |---|---|
-| `run_final.py` | **The robot.** Runs whole piles from start to finish and saves the results. All settings are at the top. This is the file that produced the final results. |
-| `scene.py` | The simulated scene the robot works in: builds it (the grasping environment from `reinforcement_learning/` + the pallet and bin from `yasser/` + the bricks), steps the physics, parks the arm in the photo pose, takes the overview photo and hands it to perception. Fixed values only (photo pose, gripper commands, pallet/bin layout). `run_final.py` imports it. |
-| `demo_final.py` | **The demo** for presentations. Runs `run_final.py`'s robot in the MuJoCo viewer, with on-screen text and (optionally) a step-by-step window explaining what the robot is thinking. Writes no files. |
+| `../main.py` (repo top folder) | **The robot.** Runs whole piles from start to finish and saves the results. All settings are at the top. This is the file that produced the final results. |
+| `scene.py` | The simulated scene the robot works in: builds it (the grasping environment from `reinforcement_learning/` + the pallet and bin from `yasser/` + the bricks), steps the physics, parks the arm in the photo pose, takes the overview photo and hands it to perception. Fixed values only (photo pose, gripper commands, pallet/bin layout). `main.py` imports it. |
+| `demo_final.py` | **The demo** for presentations. Runs `main.py`'s robot in the MuJoCo viewer, with on-screen text and (optionally) a step-by-step window explaining what the robot is thinking. Writes no files. |
 | `results_final_30/` | The final results: 5 piles × 30 bricks (piles 3011-3015), see [Final results](#final-results). |
 | `README.md` | This file. |
 
@@ -27,7 +27,7 @@ This folder puts all the project's parts together into one robot, in the team's 
 | Arm paths, pallet stacking, reject bin | `yasser/` |
 
 This folder doesn't change any of that code; it calls it, and all the robot's decisions (which rules, when to push,
-retries, extra rounds) are made in `run_final.py`.
+retries, extra rounds) are made in `main.py`.
 
 ## How one attempt works
 
@@ -37,7 +37,7 @@ The robot repeats this until no brick it can pick is left:
    colour + depth photo.
 2. **Perceive and choose** (`perception/`). Mask R-CNN outlines every brick; each outline + the depth image gives the
    brick's 3D position, orientation and a trust level (2 = confident, 1 = probably right, 0 = not trusted). Perception
-   then chooses ONE brick, using the robot's rules passed in from `run_final.py`:
+   then chooses ONE brick, using the robot's rules passed in from `main.py`:
    - pickable: within 70 cm of the pile centre, 0.30-1.25 m from the robot's base, not on or next to the pallet/bin;
    - not on a spot the robot has given up on;
    - trusted bricks only; bricks with a clear path for the open gripper first; then most trusted, then highest.
@@ -75,7 +75,7 @@ Before the first photo, bricks the drop left out of the robot's reach are remove
 - Known limitation: the wrist check scores the brick perception chose. If the gripper lifted a different brick, that
   brick would be sorted using the chosen brick's wrist score (never happened in the final run: 0 wrong bricks picked).
 - Pickable bricks come from the test split of the brick library only (shapes the damage classifiers never saw).
-- `demo_final.py` animates the teleported moves on screen; the robot underneath is exactly `run_final.py`.
+- `demo_final.py` animates the teleported moves on screen; the robot underneath is exactly `main.py`.
 
 ## How to run it
 
@@ -83,19 +83,18 @@ Before the first photo, bricks the drop left out of the robot's reach are remove
 `perception/model_epoch6.pt`, `classification/wrist_best.pt`, `classification/spin_best.pt`.
 The grasping policy is already in the repo (`reinforcement_learning/results/model/`).
 
-**Packages:** `pip install -r requirements.txt -r perception/requirements.txt -r classification/requirements.txt`, plus
-`joblib` (pose estimation on all CPU cores) and `matplotlib` (only for the demo's step-by-step window).
+**Packages:** `pip install -r requirements.txt` (from the repo's top folder; it includes everything).
 
 **Run:** open the file in VS Code and press the run button, or from the repo's top folder:
 
 ```bash
-python -m integration.run_final    # the robot: piles + results files
+python main.py                     # the robot: piles + results files
 python -m integration.demo_final   # the demo in the MuJoCo viewer
 ```
 
 On Linux without a screen, set `MUJOCO_GL=egl` (the demo needs a screen).
 
-### Settings (top of `run_final.py`)
+### Settings (top of `main.py`)
 | Setting | Meaning | Final run |
 |---|---|---|
 | `PILES` | how many piles | 5 |
@@ -108,7 +107,7 @@ Below those are the robot settings (pile position, workspace, reach, tries, push
 saying what it does and why it has that value. Same pile number + same files + same computer = exactly the same run.
 
 ### Settings (top of `demo_final.py`)
-`PILE`, `BRICKS` (same as a `run_final.py` run = exactly the same results), `STEP_MODE` (`True`: a second window
+`PILE`, `BRICKS` (same as a `main.py` run = exactly the same results), `STEP_MODE` (`True`: a second window
 explains every step and waits for **N / Space / →**; `False`: runs straight through), `SPEED`, `WRIST_STOP` /
 `SPIN_STOP` (short pauses at the photo poses, display only), `SHOW_PANEL`, `SAFE_Z`.
 In the viewer: top left = what the robot is doing now; top right = numbers (bricks found, scores, decision, and the
@@ -117,7 +116,7 @@ the free view. Closing the viewer stops the demo.
 
 ## What gets saved and where
 
-`run_final.py` writes to `integration/<OUT_FOLDER>/` while it runs (each row is saved straight away, so nothing is lost
+`main.py` writes to `integration/<OUT_FOLDER>/` while it runs (each row is saved straight away, so nothing is lost
 if it stops), and prints one line per attempt plus a summary at the end.
 
 ### `attempts.csv`: one row per attempt
@@ -154,7 +153,7 @@ the pickable area, on a given-up spot, or pose not trusted).
 
 ## Final results
 
-`results_final_30/`: `run_final.py`, real Mask R-CNN, 5 piles × 30 bricks, piles 3011-3015 (never used to choose any
+`results_final_30/`: `main.py`, real Mask R-CNN, 5 piles × 30 bricks, piles 3011-3015 (never used to choose any
 setting), about 28 minutes on the PC.
 
 | | Result |
