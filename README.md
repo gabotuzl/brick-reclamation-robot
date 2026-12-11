@@ -6,8 +6,9 @@ good bricks on a pallet and drops damaged ones in a reject bin. It combines AI w
 reinforcement-learning policy) and **path planning**. It runs entirely in simulation (MuJoCo), with a UR10e arm and an
 OnRobot 2FG14 gripper.
 
-<!-- VIDEO: on GitHub, edit this file in the browser and drag the .mp4 here; GitHub replaces it with a player link. -->
-> 🎥 *Video of the robot clearing a pile goes here.*
+
+https://github.com/user-attachments/assets/e6a5308e-0eb1-4e5c-a807-56b5eaac8752
+
 
 **Final test** (5 unseen piles × 30 bricks): all 149 reachable bricks sorted, **98% to the right place**, all 66
 damaged bricks caught, 3 of 83 good bricks wrongly rejected, 94% of grasps succeeded when the gripper's path was clear.
@@ -51,8 +52,8 @@ The segmentation and classification models are too big for GitHub. Download them
 
 | File | Put it in | Download |
 |---|---|---|
-| `model_epoch6.pt` (segmentation, 176 MB) | `perception/` | *link* |
-| `wrist_best.pt`, `spin_best.pt` (classifiers, ~45 MB each) | `classification/` | *link* |
+| `model_epoch6.pt` (segmentation, 176 MB) | `perception/` | [link](https://drive.google.com/drive/folders/1gMHCkSW29KA_rbA_YJLggvsckv72iO7H?usp=drive_link) |
+| `wrist_best.pt`, `spin_best.pt` (classifiers, ~45 MB each) | `classification/` | [link](https://drive.google.com/drive/folders/1gMHCkSW29KA_rbA_YJLggvsckv72iO7H?usp=drive_link) |
 
 The grasping policy is already in the repo (`reinforcement_learning/results/model/`).
 
