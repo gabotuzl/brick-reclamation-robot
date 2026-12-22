@@ -1,25 +1,14 @@
 """
 DEMO: the final robot (main.py) in the MuJoCo viewer, with a step-by-step walkthrough of what it is thinking.
 
-    Open this file in VS Code and press the run button. Settings are in DEMO SETTINGS below.
-    Closing the viewer window stops the demo.
 
 This runs main.py's own pile, unchanged, so a pile gives EXACTLY the same attempts, scores and sorting as
 main.py (same pile number and brick count = same results). Everything the demo adds is display only.
 
 Two ways to run it (STEP_MODE):
-  True   - step by step, for presenting. A second window, "What the robot is thinking", explains every step: what
-           just happened, what the robot will do next, and why (perception's choice and its outlines, the wrist photo
-           and score, the 12 spin photos and scores, grasp results, pushes, given-up spots, the extra rounds). The
-           robot waits until you press N, Space or the right arrow (in either window), then does that next step.
+  True   - step by step "What the robot is thinking", explains every step: what
+
   False  - runs straight through, no second window.
-In both modes the MuJoCo viewer shows a status line (top left) and a numbers panel (top right).
-Arm moves: main.py places the arm instantly in a few poses (as each model's training data did); here those moves
-are animated on screen (up out of the pile, across, down). Grasping, lifting, carrying, placing and pushing are shown
-as they really happen.
-To look through the scene's cameras (wrist camera, overview camera), use the viewer's own controls: ] and [ cycle
-through them, Esc goes back to the free view (or the Camera menu at the top of the viewer's Rendering panel).
-No result files are written. The walkthrough window needs matplotlib (pip install matplotlib).
 """
 import os, sys, textwrap, time
 
@@ -29,8 +18,8 @@ BRICKS = 15            # bricks in the pile (30 = the full product pile)
 STEP_MODE = False      # True: step by step with the walkthrough window (press N / Space / right arrow)
                        # False: runs straight through, viewer only
 SPEED = 1.0            # 1.0 = real time, 2.0 = twice as fast (the "finding bricks" pauses are real computing time)
-WRIST_STOP = 0.5       # s: the arm stops at the wrist-photo pose, as a real robot would (arm settles, camera captures,
-                       # damage check ~0.03 s). The simulation places the arm exactly, so it needs no stop itself
+WRIST_STOP = 0.5       
+                       
 SPIN_STOP = 0.2        # s: the same stop at each of the 12 spin views (settle + photo; spin check ~0.3 s for all 12)
 SHOW_PANEL = True      # numbers panel in the viewer (top right)
 SAFE_Z = 0.45          # m: height of the gripper when an animated move swings across, above the pile and the stacks
@@ -96,8 +85,7 @@ def panel_text():
 
 # ------------------------------------------------------------------ the viewer shows a copy of the simulation
 class DemoViewer:
-    """MuJoCo's viewer on a display copy of the scene. sync() copies the real simulation into it, at real-time speed;
-    animations change only the copy. The real simulation is never touched."""
+
     def __init__(self, model, data):
         self.m, self.real = model, data
         self.show = mujoco.MjData(model)

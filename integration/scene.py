@@ -2,9 +2,6 @@
 The simulated scene for the integrated robot (main.py): building it, stepping it, the arm's photo
 pose, and the overview photo handed to perception.
 
-Built on Gabriel's grasping env (reinforcement_learning/env.py), exactly as the policy was trained, plus Yasser's good
-pallet and reject bin and test-split bricks only. Only fixed values live here (photo pose, gripper commands,
-pallet/bin layout); everything you tune is at the top of main.py.
 """
 import json, os
 
@@ -40,14 +37,7 @@ VIEWER = None                                       # the MuJoCo viewer, if one 
 
 # ================================================================== building and stepping
 def build_env(seed, n_bricks, _stat_only=False):
-    """Gabriel's BrickGraspEnv, built exactly as in training, plus Yasser's good pallet and reject bin, with test-split
-    bricks only. Then the pile is dropped.
 
-    Lighting fix: MuJoCo bakes the scene's size and centre (model.stat) into each camera renderer's lighting and
-    shadows. Adding the pallet and bin changes them, and so does the brick count (unused bricks are parked far away).
-    That changed every photo compared with the training scenes and made good bricks look damaged to the spin model.
-    So the renderers use the stat of the training scene: same seed, no pallet/bin, 50 bricks (display only, no
-    physics change). _stat_only: just return that stat."""
     test = {n for n, s in json.load(open(os.path.join(ROOT, "classification", "split.json"))).items() if s == "test"}
     orig_bricks, orig_gripper = E.add_bricks, E.add_gripper
     no_pallets = {}

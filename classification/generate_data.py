@@ -20,36 +20,11 @@ Three kinds of pile (scene: pile dropped with the arm parked, bricks grasped out
                        -> 1,000 wrist photos, 12,000 spin photos
 Which bricks are train / val / test: split.json (by library brick), next to this file.
 
-Version 2 (Nov 27, after the first full-robot run): the brick sits in the gripper the way Gabriel's grasping policy
-actually leaves it. Measured on 80 of his grasps: the brick's centre is 7-32 mm further from the palm than the pinch
-point (median 17 mm), turned up to ~5 deg. Version 1 held it centred (+-5 mm), and the spin model trained on that
-rejected 14 of 15 good bricks in the full-robot run. Now: depth 5-35 mm, tilt +-5 deg about the jaw axis, length
-offset unchanged (+-30 mm; real grasps: -11 to +23 mm). Everything else (piles, bricks, seeds, camera) is identical.
-Version 3 (Nov 28, after the 3-pile run): in the full robot, about 1 grasp in 10 lets the brick swing 15-25 deg
-about the jaw axis (it tips like a seesaw between the pads), and those good bricks were the ones the v2 spin model
-rejected (controlled test: swing 10 deg fine, 15 deg -> 12 of 18 good bricks rejected; depth up to 42 mm and length
-offsets up to 55 mm were fine). Now half the grasps swing 0-5 deg (like most real grasps) and half 5-25 deg.
-Output goes to classification_data_v3/ so the earlier data is kept.
-
-Fixes compared with the first data (data_collection/wrist_classification.py, spin_classification.py):
-  - a new random set of library bricks every pile (the wrist script reused the same 46 bricks for all 1,000 piles)
-  - bricks chosen at random among the 15 most visible flat ones (the 5 most visible almost never include the
-    shorter broken-end bricks)
-  - 70 degree presentation tilt instead of 45: damage visible to wrist + spin rises from 91.6% to 96.9% of damaged
-    bricks
-  - realistic scene for spin: pile dropped with the arm parked and the brick grasped out of it with the face that was
-    on top against the palm (a spin model trained on Gabriel's spin background rejected ~43% of good bricks here)
-  - train/test split by library brick: test bricks only ever appear in test piles
 
 Usage (needs: pip install mujoco pillow). Easiest: open this file in IDLE and press F5. Or from a terminal:
   python generate_data.py                      # train, val and test piles, 10 jobs in parallel, then zips
   python generate_data.py --jobs 6             # fewer parallel jobs
   python generate_data.py --piles 2 --no-zip   # quick test: 2 piles of each kind
-Safe to stop and rerun: finished piles are skipped. Seeded: the same pile number gives the same pile.
-This folder must sit inside the repo folder (next to sim/, config.py); its name doesn't matter.
-Labels: same keys as Gabriel's (sim/camera.py brick_labels_wrist_classifier): mask, name, mesh, damaged,
-defect_pixels, defect_visible (= defect_pixels >= 20).
-Gabriel's files are imported, never changed. On Linux without a screen set MUJOCO_GL=osmesa.
 """
 import argparse, glob, json, os, subprocess, sys, time, zipfile
 
@@ -195,9 +170,6 @@ def mesh_verts(model, geom_name):
 
 
 def grasp_from_pile(model, data, brick, rng):
-    """How the brick sits in the gripper after the grasping policy picks it: jaws across its width, the face that was
-    on top in the pile towards the palm, centre 5-35 mm further from the palm than the pinch point, swung about the
-    jaw axis (see GRASP_TILT), random offset along its length (see GRASP_DEPTH)."""
     full = mesh_verts(model, f"brick_geom_{brick}")
     lo, hi = full.min(0), full.max(0)
     up = 1.0 if data.body(f"brick_body_{brick}").xmat[8] >= 0 else -1.0

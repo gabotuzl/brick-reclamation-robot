@@ -1,32 +1,17 @@
 """
 Brick damage classification for the robot (tasks 2.4 + 2.5): two checks, then one decision.
 
-    from classification import load_classifiers, classify_wrist, classify_spin, decide
-
-    models = load_classifiers("classification/wrist_best.pt", "classification/spin_best.pt")   # once
-    w = classify_wrist(models, wrist_rgb)          # stage 1: wrist photo at the pre-grasp pose
-    if w["damaged"]:
-        ...                                        # reject: no need to spin it
-    else:
-        s = classify_spin(models, spin_rgbs)       # stage 2: 12 overview photos while the wrist turns it
-    result = decide(w, s)                          # "reject" or "keep"
-
-Both models are ResNet-18s that answer "is damage visible in this image?" with a score from 0 to 1.
-The thresholds below were chosen on the validation bricks and frozen; they only hold for the camera
-poses described in README.md (wrist pre-grasp photo, 70 deg spin pose, 12 views 30 deg apart).
 """
 import numpy as np
 
 # ---------------------------------------------------------------- frozen settings (see README.md)
 IMAGE_SHAPE = (480, 640)                     # both cameras render 640 x 480
-CROPS = {"wrist": (210, 73, 224, 320),       # (left, top, width, height) in pixels, from crops.json (v3)
-         "spin": (160, 109, 320, 256)}       # v3: taller than v2 (160,142,320,192): a swung brick reaches further
-# Version 3 (Nov 29): spin model retrained on realistic grasps: brick 5-35 mm deep in the gripper (v2) and swung up to
-# 25 deg about the jaw axis (v3), as Gabriel's policy really holds it. Wrist model unchanged since v1. Thresholds
-# re-picked on the v3 validation bricks (Drive classification/v3/thresholds.json), same rules as before.
-WRIST_THRESHOLD = 0.685                      # rejects 1% of good val bricks (v1: 0.705, v2: 0.685)
-SPIN_THRESHOLD = 0.388                       # rejects 4% of good val bricks, 12 views, mean of top 2 (v1 0.307, v2 0.300)
-N_VIEWS = 12                                 # spin views, 30 deg apart (one full turn)
+CROPS = {"wrist": (210, 73, 224, 320),      
+         "spin": (160, 109, 320, 256)}       
+
+WRIST_THRESHOLD = 0.685          
+SPIN_THRESHOLD = 0.388                   
+N_VIEWS = 12                        
 TOP_K = 2                                    # spin score = mean of the 2 highest view scores
 
 _MEAN = np.array([0.485, 0.456, 0.406], np.float32) * 255     # ImageNet normalization (as in training)

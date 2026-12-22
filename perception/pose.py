@@ -36,19 +36,7 @@ Pipeline (settings validated on 70 unused test photos: 98.6% of confident poses 
     4. fixed-size box fit + broken-end handling + coverage/end-check confidence
     5. confident only if step 4 says so AND the mask has >= 800 x (measured length / 190 mm) pixels
 
-The geometry below is copied from the 2.3 notebook (Cells 1, 3, 4, 6, 14, 24), with the v2 changes below.
 
-v2 (Nov 5, from the final end-to-end check in the simulator; end_check="v1" reproduces v1 exactly):
-    - depth pixels with no reading (NaN, inf, <= 0) are ignored instead of crashing the fit
-    - refuses depth / instance maps of another size than the 640x480 camera the intrinsics are for
-    - end check: the brick's own end face seen through the empty space past an end counts as evidence that
-      the end is real (v1 needed other pixels there, so ends facing the camera could never be confirmed:
-      isolated broken bricks were never confident and the robot left them behind); retry 30 mm out when a
-      rough broken end hides the 15 mm samples
-    v2.1 (Nov 5, after the Colab final check): shortest broken piece back to 105 mm (95 mm caused a wrong pick)
-    - "level" + choose_pick(): when no brick is confident, a brick that passes every check except the
-      800-pixel minimum (>= 400 px) may be picked (fully visible bricks lying on their side show fewer
-      pixels from the robot's overview camera than the 800 rule needs)
 """
 import numpy as np
 from scipy.optimize import least_squares

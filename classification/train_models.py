@@ -1,30 +1,16 @@
 # ============================================================================
 # Brick damage classification (tasks 2.4 + 2.5): train and evaluate the two models, in one file.
-# Run in Google Colab on a GPU runtime (T4): paste this whole file into one cell and run it (~20 min).
 #
 # Needs in Drive "MIE1075 Project/classification/":
 #   split.json   brick_index.json (copy of assets/bricks/index.json)   classify.py (only for step 4, the package check)
 #   wrist.zip, spin.zip (made by generate_data.py): in the DATA subfolder (v2/), where all outputs also go
 #   models/wrist_best.pt + crops.json (only with REUSE_WRIST)
-#
-# Steps (choose which to run in STEPS below):
-#   1. load      unzip the data to Colab's local disk, drop unusable wrist photos, pick the crops, cache them
-#   2. train     train the wrist model, then the spin model (ResNet-18, ImageNet-pretrained). Saves
-#                models/wrist_best.pt, models/spin_best.pt and a score for every photo (preds_wrist.csv, preds_spin.csv)
-#   3. evaluate  thresholds chosen on the VALIDATION bricks, then the whole system on the TEST bricks
-#                (saves results_per_image.csv, results_system.csv, results_views.csv)
-#   4. check     checks classify.py (the robot package) against steps 2-3: exact thresholds, same results,
-#                same scores on real test photos
-# Step 1 must run in the same Colab session as step 2 (Colab's local disk is wiped on disconnect).
-# Steps 3 and 4 only need Drive, so they can run on their own (STEPS = ["evaluate", "check"]).
-# split.json (which library bricks are train / val / test) was made once, by library brick, 70/15/15,
-# stratified by defect type, seed 1075; don't remake it.
 # ============================================================================
 STEPS = ["load", "train", "evaluate", "check"]
-DATA = "v3"         # which data: "v3" = Drive "classification/v3/" (+ swinging grasps, Nov 28); "v2" = realistic
-                    # grasp depth (Nov 27); "" = the original data
-REUSE_WRIST = True  # True: don't retrain the wrist model, reuse classification/models/wrist_best.pt (its photo is
-                    # taken before the grasp, so v2 didn't change it) and just score the new wrist photos with it
+DATA = "v3"        
+                    
+REUSE_WRIST = True  
+                    
 FR_WRIST = 0.01   # wrist threshold: at most 1% of good bricks rejected by the wrist check (val)
 FR_SPIN = 0.04    # spin threshold: at most 4% of good bricks rejected by the spin (val)
                   # -> together about 5% of good bricks wrongly rejected
@@ -32,7 +18,7 @@ BATCH, LR = 64, 3e-4
 EPOCHS = {"wrist": 8, "spin": 12}   # the spin model was still improving at epoch 8
 
 
-# ---------------------------------------------------------------- 1. load the data (~7 min)
+# ---------------------------------------------------------------- 1. load the data
 def load_data():
     import os, re, json, glob, zipfile, time
     import numpy as np
@@ -50,7 +36,7 @@ def load_data():
     os.makedirs(LOCAL, exist_ok=True)
     t0 = time.time()
 
-    # --- 1. Unzip onto local disk (reading thousands of files from Drive is slow) ---
+    # --- 1. Unzip onto local disk 
     for cam in ("wrist", "spin"):
         if not os.path.exists(f"{LOCAL}/{cam}"):
             print(f"unzipping {cam}.zip ...", flush=True)
@@ -61,7 +47,7 @@ def load_data():
     split = json.load(open(f"{ROOT}/split.json"))
     defect_of = {b["name"]: (b["defect"] or "good") for b in json.load(open(f"{ROOT}/brick_index.json"))}
 
-    # --- 2. Read every label. File names: {kind}{pile}_brick{i}[_view{v}], kind = train, val or test ---
+    # --- 2. Read every label. 
     NAME = re.compile(r"([a-z]+)(\d+)_brick(\d+)(?:_view(\d+))?$")
 
     def read(args):
@@ -90,10 +76,6 @@ def load_data():
     assert (df[df.kind == "val"].split == "val").all(), "val piles must contain only val bricks"
 
     # --- 3. Which images are usable ---
-    # Wrist: drop photos where the target brick is mostly hidden (< 5,000 visible pixels; a typical photo
-    # shows ~40,000): buried behind other bricks, or the arm couldn't reach the brick so it's barely in frame.
-    # Partly covered bricks are kept: the labels are still correct and that's what the robot will see.
-    # Spin: only drop empty masks.
     df["usable"] = (df.mask_pixels > 0) & ((df.camera == "spin") | (df.mask_pixels >= 5000))
 
     # --- 4. One fixed crop per camera, covering 98% of the (usable) training bricks ---
@@ -139,7 +121,7 @@ def load_data():
     print("wrist photos by defect type:", u[u.camera == "wrist"].defect.value_counts().to_dict())
 
 
-# ---------------------------------------------------------------- 2. train one model (wrist ~2 min, spin ~5 min)
+# ---------------------------------------------------------------- 2. train one model 
 def train(CAMERA):
     EPOCHS_ = EPOCHS[CAMERA]
 
@@ -250,7 +232,7 @@ def train(CAMERA):
     print(f"saved models/{CAMERA}_best.pt and preds_{CAMERA}.csv (best val AP {best:.3f})")
 
 
-# ---------------------------------------------------------------- 3. evaluate (~1 min)
+# ---------------------------------------------------------------- 3. evaluate 
 def evaluate():
     import numpy as np, pandas as pd
     from sklearn.metrics import roc_auc_score, average_precision_score
@@ -391,7 +373,7 @@ def evaluate():
     print("\nsaved results_per_image.csv, results_system.csv, results_views.csv and thresholds.json")
 
 
-# ---------------------------------------------------------------- 4. check the robot package classify.py (~2 min)
+# ---------------------------------------------------------------- 4. check the robot package classify.py
 def check_package():
     import os, sys, zipfile, io, time
     import numpy as np, pandas as pd

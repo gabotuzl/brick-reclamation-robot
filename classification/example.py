@@ -1,20 +1,12 @@
 """
-End-to-end example in Gabriel's simulator: drop a pile, inspect bricks exactly as the robot would, print the decisions.
+End-to-end example in teams simulator: drop a pile, inspect bricks exactly as the robot would, print the decisions.
 
     python -m classification.example              # 1 pile (5 bricks), from the repo's top folder
     python -m classification.example --piles 4    # more piles
     (or open this file in IDLE and press F5)
 
 Needs wrist_best.pt and spin_best.pt in this folder (see README.md), plus: pip install -r classification/requirements.txt
-On Linux without a screen: MUJOCO_GL=osmesa python -m classification.example
 
-For each brick:
-  1. wrist photo at the pre-grasp pose            -> classify_wrist()
-  2. if the wrist didn't reject it: the brick is grasped from the pile (top face against the palm), held in front
-     of the overview camera tilted 70 deg, and photographed at 12 wrist angles 30 deg apart -> classify_spin()
-  3. decide() -> "reject" or "keep", printed next to the truth from the simulator
-Only test bricks are used (library bricks the models never saw), in new piles (seed not used for any dataset).
-In the simulator the arm is placed directly into each pose (no motion planning), as in the training data.
 """
 import argparse, json, os, sys
 
